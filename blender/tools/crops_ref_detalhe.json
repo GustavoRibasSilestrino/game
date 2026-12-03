@@ -1,0 +1,28 @@
+{
+  "out": "referencia/recortes",
+  "crops": [
+    {"name": "d_hero2_paralama_diant", "src": "referencia/ref2_vistas.webp", "box": [300, 400, 540, 560],   "scale": 5.5, "grid": [5, 20]},
+    {"name": "d_hero2_paralama_tras",  "src": "referencia/ref2_vistas.webp", "box": [540, 340, 760, 520],   "scale": 6.0, "grid": [5, 20]},
+    {"name": "d_hero2_cabine",         "src": "referencia/ref2_vistas.webp", "box": [240, 230, 640, 440],   "scale": 3.5, "grid": [10, 50]},
+    {"name": "d_hero1_paralama_diant", "src": "referencia/ref1_pecas.webp",  "box": [170, 215, 320, 325],   "scale": 9.0, "grid": [5, 20]},
+    {"name": "d_hero1_paralama_tras",  "src": "referencia/ref1_pecas.webp",  "box": [295, 185, 415, 285],   "scale": 11.0, "grid": [5, 20]},
+    {"name": "d_hero1_cabine",         "src": "referencia/ref1_pecas.webp",  "box": [120, 140, 345, 255],   "scale": 6.0, "grid": [5, 20]},
+    {"name": "d_esq_paralama_diant",   "src": "referencia/ref2_vistas.webp", "box": [860, 555, 1010, 660],  "scale": 9.0, "grid": [5, 20]},
+    {"name": "d_esq_paralama_tras",    "src": "referencia/ref2_vistas.webp", "box": [1070, 545, 1215, 650], "scale": 9.0, "grid": [5, 20]},
+    {"name": "d_esq_cabine",           "src": "referencia/ref2_vistas.webp", "box": [975, 510, 1115, 650],  "scale": 9.5, "grid": [5, 20]},
+    {"name": "d_dir_paralama_diant",   "src": "referencia/ref2_vistas.webp", "box": [1560, 555, 1710, 660], "scale": 9.0, "grid": [5, 20]},
+    {"name": "d_dir_paralama_tras",    "src": "referencia/ref2_vistas.webp", "box": [1375, 545, 1520, 650], "scale": 9.0, "grid": [5, 20]},
+    {"name": "d_dir_cabine",           "src": "referencia/ref2_vistas.webp", "box": [1470, 510, 1610, 650], "scale": 9.5, "grid": [5, 20]},
+    {"name": "d_frente_cabine",        "src": "referencia/ref2_vistas.webp", "box": [950, 95, 1150, 200],   "scale": 7.0, "grid": [5, 20]},
+    {"name": "d_frente_paralama_esq",  "src": "referencia/ref2_vistas.webp", "box": [900, 160, 1010, 255],  "scale": 12.0, "grid": [5, 20]},
+    {"name": "d_frente_paralama_dir",  "src": "referencia/ref2_vistas.webp", "box": [1090, 160, 1200, 255], "scale": 12.0, "grid": [5, 20]},
+    {"name": "d_costas_paralama_esq",  "src": "referencia/ref2_vistas.webp", "box": [1360, 160, 1470, 255], "scale": 12.0, "grid": [5, 20]},
+    {"name": "d_costas_paralama_dir",  "src": "referencia/ref2_vistas.webp", "box": [1560, 160, 1670, 255], "scale": 12.0, "grid": [5, 20]},
+    {"name": "d_costas_cabine",        "src": "referencia/ref2_vistas.webp", "box": [1400, 90, 1630, 195],  "scale": 6.0, "grid": [5, 20]},
+    {"name": "d_pecas_carroceria_lado1","src": "referencia/ref1_pecas.webp", "box": [655, 55, 915, 185],    "scale": 5.4, "grid": [5, 20]},
+    {"name": "d_pecas_carroceria_lado2","src": "referencia/ref1_pecas.webp", "box": [925, 60, 1180, 185],   "scale": 5.5, "grid": [5, 20]},
+    {"name": "d_pecas_carroceria_frente","src": "referencia/ref1_pecas.webp","box": [485, 70, 645, 185],    "scale": 8.5, "grid": [5, 20]},
+    {"name": "d_pecas_carroceria_tras_topo","src": "referencia/ref1_pecas.webp","box": [1190, 35, 1525, 200],"scale": 4.3, "grid": [5, 20]},
+    {"name": "d_pecas_paralamas",      "src": "referencia/ref1_pecas.webp",  "box": [1020, 560, 1525, 650], "scale": 2.9, "grid": [5, 20]}
+  ]
+}

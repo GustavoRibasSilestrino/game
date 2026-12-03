@@ -1,0 +1,46 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: #1b1030; color: #f4eeff;
+  font-family: system-ui, "Segoe UI", Roboto, sans-serif; -webkit-user-select: none; user-select: none;
+  touch-action: none;
+}
+#jogo { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+#carregando {
+  position: fixed; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center;
+  background: #1b1030; z-index: 10; transition: opacity .5s;
+}
+#carregando .titulo { font-size: clamp(28px, 6vw, 56px); font-weight: 800; letter-spacing: .5px; }
+#carregando-txt { opacity: .75; }
+#carregando.some { opacity: 0; pointer-events: none; }
+
+.painel {
+  position: fixed; background: rgba(40, 22, 78, .72); border: 1px solid rgba(190, 160, 255, .28);
+  border-radius: 14px; padding: 10px 14px; backdrop-filter: blur(6px); font-size: 13px; line-height: 1.55;
+}
+.velocidade { left: 16px; bottom: 16px; font-size: 44px; font-weight: 800; line-height: 1; min-width: 150px; }
+.velocidade small { font-size: 14px; font-weight: 600; opacity: .7; margin-left: 6px; }
+.ajuda { right: 16px; top: 16px; }
+.ajuda b { color: #ffd27a; }
+.camera { left: 16px; top: 16px; font-weight: 600; }
+.susp { left: 16px; bottom: 92px; }
+.susp .rotulo { font-weight: 700; margin-bottom: 6px; }
+.susp .grade { display: grid; grid-template-columns: repeat(4, 26px); gap: 8px; }
+.mola { height: 64px; position: relative; background: rgba(255, 255, 255, .08); border-radius: 6px; overflow: hidden; }
+.mola i { position: absolute; left: 0; right: 0; bottom: 50%; height: 0; background: #ff5a4d; }
+.mola b { position: absolute; left: 0; right: 0; bottom: 2px; text-align: center; font-size: 10px; opacity: .8; }
+.mola::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(255, 255, 255, .5); }
+
+#toque .lado { position: fixed; bottom: 22px; display: flex; gap: 14px; }
+#toque .esq { left: 18px; bottom: 190px; }
+#toque .dir { right: 18px; }
+#toque button {
+  width: 74px; height: 74px; border-radius: 50%; border: 2px solid rgba(210, 185, 255, .5);
+  background: rgba(60, 34, 110, .6); color: #fff; font-size: 26px; touch-action: none;
+}
+#toque button.on { background: rgba(255, 150, 70, .75); }
+
+@media (max-width: 720px) {
+  .ajuda { display: none; }
+  .susp { bottom: 96px; }
+}

@@ -1,0 +1,6 @@
+.claude/
+__pycache__/
+*.blend1
+blender/referencia/
+blender/versoes/
+blender/previews/

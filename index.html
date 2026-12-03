@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Monster Caixa — pista de teste</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="jogo"></canvas>
+
+  <div id="carregando">
+    <div class="titulo">01 — Monster Caixa</div>
+    <div id="carregando-txt">Carregando o carrinho…</div>
+  </div>
+
+  <div id="hud" hidden>
+    <div class="painel velocidade">
+      <span id="vel">0</span><small>km/h</small>
+    </div>
+    <div class="painel susp" title="Compressão de cada mola">
+      <div class="rotulo">Suspensão</div>
+      <div class="grade">
+        <div class="mola"><i id="s-FL"></i><b>DE</b></div>
+        <div class="mola"><i id="s-FR"></i><b>DD</b></div>
+        <div class="mola"><i id="s-RL"></i><b>TE</b></div>
+        <div class="mola"><i id="s-RR"></i><b>TD</b></div>
+      </div>
+    </div>
+    <div class="painel ajuda">
+      <b>W / S</b> acelera · freia e ré<br>
+      <b>A / D</b> vira<br>
+      <b>Espaço</b> freio de mão<br>
+      <b>C</b> troca a câmera · <b>R</b> recomeça<br>
+      <b>Arrastar</b> gira a câmera · <b>Rolagem</b> zoom
+    </div>
+    <div class="painel camera" id="cam-nome">Câmera: perseguição</div>
+  </div>
+
+  <div id="toque" hidden>
+    <div class="lado esq">
+      <button data-k="KeyA">◀</button>
+      <button data-k="KeyD">▶</button>
+    </div>
+    <div class="lado dir">
+      <button data-k="KeyS">▼</button>
+      <button data-k="KeyW">▲</button>
+    </div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
