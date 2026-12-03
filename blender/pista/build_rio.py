@@ -189,6 +189,9 @@ def mats_rio():
         tronco=e("MAT_Casa_Madeira_Tronco", "#7A4A2A", 0.85),
         copa=[e("MAT_Casa_Folha_Copa", "#58A83A", 0.8), e("MAT_Casa_Folha_Copa_Clara", "#76C246", 0.8),
               e("MAT_Casa_Folha_Copa_Escura", "#3F8A30", 0.8), e("MAT_Casa_Folha_Pinho", "#2E7A3A", 0.8)],
+        arv=[e("MAT_Arvore_Copa_Clara", "#C5E03A", 0.85), e("MAT_Arvore_Copa", "#8CC02A", 0.85),
+             e("MAT_Arvore_Copa_Escura", "#5D9A22", 0.9)],
+        arv_tronco=e("MAT_Arvore_Tronco", "#8A5A3A", 0.9),
         junco=[e("MAT_Casa_Folha_Junco", "#6FAE3E", 0.8), e("MAT_Casa_Folha_Junco_Seco", "#A7B856", 0.8)],
         taboa=e("MAT_Casa_Taboa", "#6B4226", 0.9),
         nenufar=[e("MAT_Casa_Folha_Nenufar", "#4FA640", 0.6), e("MAT_Casa_Folha_Nenufar_Claro", "#6CC04E", 0.6)],
@@ -454,24 +457,108 @@ def m_junco(M, mt, rng):
                 mt["taboa"], seg=10, M=T(x, -0.4, z))
 
 
-def m_arvore(M, mt, rng, pinho=False):
-    if pinho:
-        M.torno([(0.0, -0.5), (1.1, -0.5), (0.9, 1.0), (0.7, 6.0), (0.0, 6.0)], mt["tronco"], seg=12)
-        y = 4.0
-        for k, (r, h) in enumerate(((7.5, 8.5), (6.2, 7.5), (4.8, 6.5), (3.2, 5.5))):
-            M.torno([(0.0, y), (r, y), (r * 0.92, y + 0.6), (0.4, y + h), (0.0, y + h + 0.3)], mt["copa"][3 if k % 2 else 2], seg=14,
-                    ang0=rng.uniform(0, 1))
-            y += h * 0.55
-        return
-    M.torno([(0.0, -0.5), (1.9, -0.5), (1.5, 0.4), (1.1, 2.0), (0.95, 7.5), (1.1, 9.0), (0.0, 9.0)], mt["tronco"], seg=12)
-    for a in (0.6, 2.7, 4.6):
-        bc.viga(M, (0.0, 7.5, 0.0), (3.6 * math.cos(a), 11.0, 3.6 * math.sin(a)), 0.55, 0.55, mt["tronco"], r=0.15)
-    bolas = [(0.0, 15.5, 0.0, 7.0)]
-    for a in (0.3, 1.9, 3.4, 5.0):
-        bolas.append((4.6 * math.cos(a), 12.5 + rng.uniform(-0.8, 1.6), 4.6 * math.sin(a), rng.uniform(4.6, 5.8)))
-    bolas.append((rng.uniform(-1, 1), 19.5, rng.uniform(-1, 1), 4.6))
-    for i, (x, y, z, r) in enumerate(bolas):
-        M.esfera((x, y, z), r, mt["copa"][(0, 1, 2, 0, 1, 1)[i]], seg=18, aneis=11, achata=0.82)
+def _copa(M, mats, c, r, h, rng, n=8):
+    """um tufo da copa low-poly: cupula facetada de n lados com a saia de baixo recortada em dentes.
+    A cor vai pela face: o que olha para cima e claro, o lado e o verde do meio, a barriga e escura."""
+    bm = bmesh.new()
+    a0 = rng.uniform(0.0, 2 * math.pi)
+    c = Vector(c)
+
+    def anel(k, y, rr, desl=0.0, jit=0.07):
+        out = []
+        for i in range(k):
+            a = a0 + 2 * math.pi * (i + desl) / k
+            s = rr * (1.0 + rng.uniform(-jit, jit))
+            out.append(bm.verts.new((c.x + s * math.cos(a), c.y + y + rng.uniform(-jit, jit) * h * 0.35, c.z + s * math.sin(a))))
+        return out
+    topo = bm.verts.new((c.x + rng.uniform(-0.1, 0.1) * r, c.y + h, c.z + rng.uniform(-0.1, 0.1) * r))
+    A = anel(n, 0.80 * h, 0.56 * r, 0.5)
+    B = anel(n, 0.42 * h, 0.93 * r)
+    C = anel(n, 0.02 * h, 1.0 * r, 0.5)
+    Z = []                                   # a saia: um dente comprido embaixo de cada canto, um recorte entre eles
+    for i in range(2 * n):
+        baixo = i % 2 == 0
+        a = a0 + 2 * math.pi * (i / 2 + 0.5) / n
+        s = r * (0.93 if baixo else 0.84) * (1.0 + rng.uniform(-0.05, 0.05))
+        y = (-0.44 - rng.uniform(0.0, 0.12)) * h if baixo else -0.12 * h
+        Z.append(bm.verts.new((c.x + s * math.cos(a), c.y + y, c.z + s * math.sin(a))))
+    U = anel(n, -0.24 * h, 0.5 * r, 0.5, jit=0.04)
+    fundo = bm.verts.new((c.x, c.y - 0.16 * h, c.z))
+    f = bm.faces.new
+    for i in range(n):
+        j = (i + 1) % n
+        f((topo, A[i], A[j]))
+        f((A[i], B[i], B[j])); f((A[i], B[j], A[j]))
+        f((B[j], C[i], C[j])); f((B[i], C[i], B[j]))
+        z0, z1, z2 = Z[2 * i], Z[2 * i + 1], Z[(2 * i + 2) % (2 * n)]
+        f((C[i], z0, z1)); f((C[i], z1, C[j])); f((C[j], z1, z2))
+        f((U[i], z1, z0)); f((U[i], U[j], z1)); f((U[j], z2, z1))
+        f((fundo, U[j], U[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.normal_update()
+    for fc in bm.faces:
+        ny = fc.normal.y
+        fc.material_index = 0 if ny > 0.52 else (2 if ny < -0.3 else 1)
+    # folhinhas em cruz (4 petalas) grudadas na superficie, e umas folhas soltas espetadas para fora
+    from mathutils.bvhtree import BVHTree
+    arvo = BVHTree.FromBMesh(bm)
+    pontos = []
+    for _ in range(int(6 + r * 1.4)):
+        d = Vector((rng.uniform(-1, 1), rng.uniform(-0.15, 1.0), rng.uniform(-1, 1))).normalized()
+        alvo = c + Vector((d.x * r, d.y * h, d.z * r)) * 0.4
+        hit = arvo.ray_cast(alvo + d * (r + h) * 1.5, -d)
+        if hit[0] is not None:
+            pontos.append((hit[0], hit[1]))
+    M.junta(bm, mats, M=None, recalc=False)
+    for p, nn in pontos:
+        nn = nn.normalized()
+        t1 = nn.cross(Vector((0.0, 1.0, 0.0)) if abs(nn.y) < 0.9 else Vector((1.0, 0.0, 0.0))).normalized()
+        t2 = nn.cross(t1)
+        s = rng.uniform(0.55, 0.85) * (r / 5.0) ** 0.5
+        m = mats[1] if nn.y > 0.52 else mats[0]
+        q = p + nn * 0.05
+        rot = rng.uniform(0, math.pi)
+        vs, fs = [], []
+        for k in range(4):
+            th = rot + k * math.pi / 2
+            e = t1 * math.cos(th) + t2 * math.sin(th)
+            g = t1 * -math.sin(th) + t2 * math.cos(th)
+            b = len(vs)
+            vs += [q + e * 0.1 * s, q + e * 0.55 * s - g * 0.3 * s, q + e * 1.05 * s, q + e * 0.55 * s + g * 0.3 * s]
+            fs.append((b, b + 1, b + 2, b + 3))
+        M.cru(vs, fs, m, normal=nn)
+    for p, nn in pontos[:2]:
+        if nn.y < -0.2:
+            continue
+        d = (nn + Vector((0.0, 0.6, 0.0))).normalized()
+        M.folha(p - d * 0.3, d, Vector((0.0, 1.0, 0.0)), 1.3 * (r / 5.0) ** 0.5, 0.75 * (r / 5.0) ** 0.5, mats[0],
+                dobra=0.25, curva=0.15, w2=0.8)
+
+
+def m_arvore_lp(M, mt, rng, var=0):
+    """arvore low-poly de desenho: tronco grosso facetado que se abre em galhos, copa de tufos facetados"""
+    tr_ = mt["arv_tronco"]
+    alto = (7.0, 8.0, 6.2)[var]
+    M.torno([(0.0, -0.6), (2.1, -0.6), (1.5, 0.5), (1.1, 2.3), (0.95, alto - 1.5), (1.15, alto), (0.0, alto + 0.6)], tr_, seg=7,
+            ang0=rng.uniform(0, 1))
+    for k in range(4):                       # raizes
+        a = 2 * math.pi * k / 4 + rng.uniform(-0.4, 0.4)
+        tubo(M, (0.0, 1.0, 0.0), (2.6 * math.cos(a), -0.45, 2.6 * math.sin(a)), 0.62, 0.22, tr_, seg=5)
+    # tufos: (angulo, afastamento, altura, raio, alto do tufo)
+    topo_y = alto + (7.2, 7.6, 6.0)[var]
+    tufos = [(0.0, 0.0, topo_y, (7.0, 6.4, 7.6)[var], (6.2, 6.6, 5.4)[var])]
+    lados = (5, 4, 6)[var]
+    for k in range(lados):
+        a = 2 * math.pi * k / lados + rng.uniform(-0.35, 0.35)
+        tufos.append((a, rng.uniform(5.2, 6.8), alto + rng.uniform(2.8, 4.6), rng.uniform(4.0, 5.2), rng.uniform(3.6, 4.6)))
+    if var != 2:
+        tufos.append((rng.uniform(0, 6.28), 1.6, topo_y + (4.8, 5.4)[var], 3.8, 3.4))
+    mats = mt["arv"]
+    for a, e, y, r, h in tufos:
+        cx, cz = e * math.cos(a), e * math.sin(a)
+        if e > 0.5:                          # galho do tronco ate o tufo (sobe por dentro dele)
+            tubo(M, (0.0, alto - 1.6, 0.0), (cx * 0.85, y + 0.2 * h, cz * 0.85), 0.62, 0.32, tr_, seg=5)
+        _copa(M, mats, (cx, y, cz), r, h, rng)
 
 
 # ----------------------------------------------------------------- fundo do rio
@@ -843,12 +930,16 @@ def build():
     # modelos soltos (no Blender ficam numa fileira longe do rio)
     fila = [0.0]
 
+    tam = {}                                 # nome -> (raio em planta, altura do topo), para nada passar por cima da pista
+
     def novo(nome, fn, vivo=45.0):
         M = Malha()
         fn(M)
         o = M.objeto(nome, c, vivo=vivo)
         o.location = (fila[0], 2200.0, 0.0)
-        fila[0] += 14.0
+        fila[0] += 30.0
+        vs = o.data.vertices
+        tam[nome] = (max(math.hypot(v.co.x, v.co.y) for v in vs), max(v.co.z for v in vs))
         return o
 
     xl, zl, gl = pose(LINHA_U)
@@ -876,9 +967,13 @@ def build():
         novo("SM_Pedra_%d" % (i + 1), lambda M, i=i, ach=ach, cor=cor: m_pedra(M, mt, random.Random(40 + i), ach, cor), vivo=70.0)
     novo("SM_Seixos", lambda M: m_seixos(M, mt, random.Random(12)), vivo=70.0)
     novo("SM_Junco", lambda M: m_junco(M, mt, random.Random(9)), vivo=70.0)
-    novo("SM_Arvore_1", lambda M: m_arvore(M, mt, random.Random(1)), vivo=70.0)
-    novo("SM_Arvore_2", lambda M: m_arvore(M, mt, random.Random(2)), vivo=70.0)
-    novo("SM_Pinheiro", lambda M: m_arvore(M, mt, random.Random(3), pinho=True), vivo=70.0)
+    for v in range(3):                       # arvores low-poly facetadas (sombreamento chapado: vivo baixo)
+        novo("SM_Arvore_%d" % (v + 1), lambda M, v=v: m_arvore_lp(M, mt, random.Random(1 + v), v), vivo=4.0)
+    # as plantas da casa (em metros) tambem entram na conta do tamanho
+    for nome in ("Arbusto_Folhas", "Arbusto_Folhao", "Arbusto_Capim", "Arbusto_Recorte", "Flor", "Trevo"):
+        o = bpy.data.objects.get("SM_" + nome)
+        if o is not None:
+            tam[nome] = (max(math.hypot(v.co.x, v.co.y) for v in o.data.vertices) * K, 0.0)
     # fundo do rio
     corais = [
         ("SM_Coral_Galho_Rosa", lambda M: m_coral_galho(M, mt, random.Random(21), cd["rosa"], cd["rosa_cl"])),
@@ -920,6 +1015,9 @@ def build():
     jput = lambda nome, x, z, giro, esc: jardim[nome].append(
         [round(x / K, 3), round(z / K, 3), round(giro, 3), round(esc, 3), round(alt_chao(x, z) / K, 4)])
     arvores = []
+    # folga de cada coisa ate o meio da pista: a meia largura do cais + o raio dela naquela escala + uma sobra
+    folga_ok = lambda x, z, raio, sobra=1.5: perto.dist(x, z, 3) > MEIA + raio + sobra
+    nomes_arv = ("SM_Arvore_1", "SM_Arvore_2", "SM_Arvore_3")
     for lado in (1, -1):
         z = -1300.0
         while z < 1300.0:
@@ -927,46 +1025,58 @@ def build():
             for _ in range(2):
                 e = rng.uniform(55.0, 300.0) * (1.0 if rng.random() < 0.75 else 1.8)
                 x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
-                if perto.dist(x, z, 4) < 70 or any(math.hypot(x - a, z - b) < 46 for a, b in arvores[-60:]):
+                nome = rng.choice(nomes_arv)
+                es = rng.uniform(4.2, 6.4)
+                if perto.dist(x, z, 4) < max(70, tam[nome][0] * es * 0.8 + 10) or any(math.hypot(x - a, z - b) < 46 for a, b in arvores[-60:]):
                     continue
                 arvores.append((x, z))
-                nome = rng.choice(("SM_Arvore_1", "SM_Arvore_1", "SM_Arvore_2", "SM_Pinheiro"))
-                es = rng.uniform(4.2, 6.4)
-                put(nome, x, alt_chao(x, z) - 0.5, z, rng.uniform(0, 6.28), es, es * rng.uniform(0.9, 1.15), es)
+                put(nome, x, alt_chao(x, z) - 0.6, z, rng.uniform(0, 6.28), es, es * rng.uniform(0.9, 1.15), es)
+        # arvores menores mais perto da pista (no lugar das moitas grandes que avancavam sobre o cais)
+        z = -700.0
+        while z < 700.0:
+            z += rng.uniform(14.0, 34.0)
+            e = rng.uniform(16.0, 75.0)
+            x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
+            nome = rng.choice(nomes_arv)
+            es = rng.uniform(1.7, 2.8)
+            if terra(x, z) < 4.0 or not folga_ok(x, z, tam[nome][0] * es, 3.0) or \
+                    any(math.hypot(x - a, z - b) < 26 + es * 6 for a, b in arvores[-80:]):
+                continue
+            arvores.append((x, z))
+            put(nome, x, alt_chao(x, z) - 0.3, z, rng.uniform(0, 6.28), es, es * rng.uniform(0.9, 1.12), es)
         z = -1000.0
         while z < 1000.0:                        # juncos e taboas na beira
             z += rng.uniform(2.5, 7.0) if abs(z) < 300 else rng.uniform(6.0, 16.0)
             e = rng.uniform(-6.0, 3.0)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
-            if perto.dist(x, z, 1) < MEIA + 3.0 or na_casa(x, z, 2.0):
-                continue
             es = rng.uniform(2.2, 3.8)
+            if not folga_ok(x, z, tam["SM_Junco"][0] * es) or na_casa(x, z, 2.0):
+                continue
             put("SM_Junco", x, max(alt_chao(x, z), -1.2), z, rng.uniform(0, 6.28), es, es * rng.uniform(0.8, 1.2), es)
             if rng.random() < 0.18:
                 e2 = rng.uniform(-8.0, 9.0)
                 x2 = (margem_d(z) + e2) if lado > 0 else (margem_e(z) - e2)
-                if perto.dist(x2, z, 1) > MEIA + 6.0:
-                    es = rng.uniform(2.5, 8.0)
-                    put("SM_Pedra_%d" % rng.randrange(1, 4), x2, max(alt_chao(x2, z), -2.0) - es * 0.2, z + rng.uniform(-2, 2),
+                es = rng.uniform(2.5, 8.0)
+                pedra = "SM_Pedra_%d" % rng.randrange(1, 4)
+                if folga_ok(x2, z, tam[pedra][0] * es * 1.2):
+                    put(pedra, x2, max(alt_chao(x2, z), -2.0) - es * 0.2, z + rng.uniform(-2, 2),
                         rng.uniform(0, 6.28), es, es * rng.uniform(0.7, 1.1), es * rng.uniform(0.8, 1.2))
-        # plantas soltas pela grama (mais perto da pista na margem da direita)
+        # plantas soltas pela grama (a grama mesmo e feita no jogo, fio a fio)
         for _ in range(1400 if lado > 0 else 700):
             z = rng.uniform(-420.0, 420.0) if rng.random() < 0.8 else rng.uniform(-900.0, 900.0)
             e = rng.uniform(2.0, 110.0)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
-            d = perto.dist(x, z, 1)
-            if d < MEIA + 2.5 or any(math.hypot(x - a, z - b) < 12 for a, b in arvores[-200:]):
-                continue
             r = rng.random()
-            if r < 0.09 and d > MEIA + 6:
-                jput(rng.choice(("Arbusto_Folhas", "Arbusto_Folhao", "Arbusto_Capim", "Arbusto_Recorte")), x, z, rng.uniform(0, 6.28),
-                     rng.uniform(0.9, 1.6))
-            elif r < 0.6:
-                jput("Tufo_Grama", x, z, rng.uniform(0, 6.28), rng.uniform(0.8, 1.6))
-            elif r < 0.82:
-                jput("Flor", x, z, rng.uniform(0, 6.28), rng.uniform(0.8, 1.4))
+            if r < 0.6:                          # (as moitas grandes viraram as arvores low-poly, plantadas acima)
+                continue
+            elif r < 0.85:
+                nome, es = "Flor", rng.uniform(0.8, 1.4)
             else:
-                jput("Trevo", x, z, rng.uniform(0, 6.28), rng.uniform(1.0, 1.8))
+                nome, es = "Trevo", rng.uniform(0.8, 1.4)
+            giro = rng.uniform(0, 6.28)
+            if not folga_ok(x, z, tam[nome][0] * es, 2.0) or any(math.hypot(x - a, z - b) < 12 for a, b in arvores[-200:]):
+                continue
+            jput(nome, x, z, giro, es)
 
     # ---- fundo do rio: corais, anemonas, ouricos, estrelas, conchas, algas, pedras e seixos
     def espalha(nomes, quantos, raio, prof_min, esc, folga=1.5, perto_casa=0.0):
@@ -979,17 +1089,20 @@ def build():
                 a, r = rng.uniform(0, 6.28), raio * math.sqrt(rng.random())
                 x, z = r * math.cos(a) - 30.0, r * math.sin(a) * 1.4
             y = alt_chao(x, z)
-            if y > -prof_min or not livre_agua(x, z, folga):
+            nome = rng.choice(nomes)
+            s, sy = rng.uniform(*esc), rng.uniform(0.85, 1.2)
+            raio, topo = tam.get(nome, (1.0, 1.0))
+            s = min(s, (-0.8 - y) / max(0.1, topo * sy - 0.1))          # a ponta fica sempre debaixo d'agua
+            if y > -prof_min or s < esc[0] * 0.55 or not livre_agua(x, z, folga + raio * s):
                 continue
-            s = rng.uniform(*esc)
-            put(rng.choice(nomes), x, y - 0.1 * s, z, rng.uniform(0, 6.28), s, s * rng.uniform(0.85, 1.2), s)
+            put(nome, x, y - 0.1 * s, z, rng.uniform(0, 6.28), s, s * sy, s)
             feitos += 1
-    espalha(["SM_Coral_Galho_Rosa", "SM_Coral_Galho_Roxo", "SM_Coral_Galho_Laranja"], 260, 300, 3.0, (1.3, 2.6), perto_casa=0.35)
-    espalha(["SM_Coral_Cerebro", "SM_Coral_Cerebro_B"], 140, 300, 3.0, (0.9, 2.0), perto_casa=0.35)
-    espalha(["SM_Coral_Leque", "SM_Coral_Leque_B"], 120, 300, 3.5, (1.4, 2.6), perto_casa=0.3)
-    espalha(["SM_Coral_Tubo", "SM_Coral_Tubo_B"], 120, 300, 3.0, (1.0, 2.0), perto_casa=0.3)
-    espalha(["SM_Coral_Mesa"], 60, 300, 4.0, (1.0, 1.8), perto_casa=0.25)
-    espalha(["SM_Anemona", "SM_Anemona_B"], 110, 300, 2.5, (0.9, 1.6), perto_casa=0.4)
+    espalha(["SM_Coral_Galho_Rosa", "SM_Coral_Galho_Roxo", "SM_Coral_Galho_Laranja"], 260, 300, 3.0, (2.3, 4.6), perto_casa=0.35)
+    espalha(["SM_Coral_Cerebro", "SM_Coral_Cerebro_B"], 140, 300, 3.0, (1.6, 3.5), perto_casa=0.35)
+    espalha(["SM_Coral_Leque", "SM_Coral_Leque_B"], 120, 300, 3.5, (2.4, 4.5), perto_casa=0.3)
+    espalha(["SM_Coral_Tubo", "SM_Coral_Tubo_B"], 120, 300, 3.0, (1.8, 3.5), perto_casa=0.3)
+    espalha(["SM_Coral_Mesa"], 60, 300, 4.0, (1.8, 3.2), perto_casa=0.25)
+    espalha(["SM_Anemona", "SM_Anemona_B"], 110, 300, 2.5, (1.6, 2.8), perto_casa=0.4)
     espalha(["SM_Ourico"], 70, 260, 2.0, (0.8, 1.3), folga=0.5, perto_casa=0.4)
     espalha(["SM_Estrela", "SM_Estrela_B"], 90, 260, 1.0, (0.8, 1.4), folga=0.5, perto_casa=0.5)
     espalha(["SM_Concha", "SM_Concha_B"], 90, 260, 1.0, (0.8, 1.4), folga=0.5, perto_casa=0.5)

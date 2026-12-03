@@ -28,8 +28,10 @@ const ALCANCE = [
   [/^SM_(Ourico|Estrela|Concha|Seixos)/, 80],
   [/^SM_Junco/, 170],
   [/^SM_Pedra/, 240],
-  [/^SM_(Arvore|Pinheiro)/, 700],
+  [/^SM_Arvore/, 700],
 ];
+/** ate onde a grama de fio aparece (ela vai encolhendo antes, sem corte seco) */
+const GRAMA_ALC = 95;
 /** o que nao faz sombra (fica debaixo d'agua ou e miudo demais para a sombra aparecer) */
 const SEM_SOMBRA = /^SM_(Coral|Anemona|Alga|Ourico|Estrela|Concha|Seixos|Peixe|Nenufar|Ninfeia|Folha|Cais_Amarra|Cais_Poste_Haste)/;
 
@@ -264,9 +266,98 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
       m.compose(v.set(x, y, z), q.setFromAxisAngle(eixoY, giro), esc.setScalar(e)).premultiply(ESC_K);
     }, (i) => [lista[i][0] * K, lista[i][1] * K], miudo ? 150 : 280, !miudo);
   }
+  const grama = plantaGrama();
   const camAnt = new THREE.Vector3(1e9, 0, 0);
   let fatorAlc = 1;                         // graficos mais leves: tudo aparece mais perto
-  P.alcance = (f) => { fatorAlc = f; filtraPerto(camAnt.clone(), true); };
+  P.alcance = (f) => { fatorAlc = f; if (grama) grama.fim.value = GRAMA_ALC * f; filtraPerto(camAnt.clone(), true); };
+
+  /**
+   * Grama de verdade nas margens perto da pista: tufos de fios finos e curvos (pe escuro, ponta clara),
+   * espalhados numa grade com sorteio, so onde ha terra fora d'agua e fora de baixo do cais.
+   */
+  function plantaGrama() {
+    if (!visual.grama) return null;
+    // um tufo: N fios em volta do centro, cada um com 3 gomos que afinam ate a ponta
+    const N_FIOS = 26, pos = [], nor = [], cor = [], alt = [], idx = [];
+    let sem = 7;
+    const rnd = () => { sem = (sem * 16807) % 2147483647; return (sem - 1) / 2147483646; };
+    const PE = new THREE.Color(0x24481a), MEIO = new THREE.Color(0x4f8f2c), PONTA = new THREE.Color(0x9cc456), SECA = new THREE.Color(0xc8c878);
+    const c = new THREE.Color();
+    for (let b = 0; b < N_FIOS; b++) {
+      const r = 0.95 * Math.sqrt(rnd()), a = rnd() * Math.PI * 2;
+      const bx = r * Math.cos(a), bz = r * Math.sin(a);
+      const h = (1.0 + rnd() * 1.1) * (1.15 - 0.4 * r), larg = 0.07 + rnd() * 0.06;
+      const ai = a + (rnd() - 0.5) * 1.6, curva = (0.25 + rnd() * 0.45) * h;      // tomba para fora, cada um de um jeito
+      const tx = Math.cos(ai), tz = Math.sin(ai);
+      const giro = rnd() * Math.PI, sx = Math.cos(giro), sz = Math.sin(giro);   // a largura do fio, de lado
+      const ponta = rnd() < 0.15 ? SECA : PONTA;
+      const v0 = pos.length / 3;
+      const GOMOS = 3;
+      for (let k = 0; k <= GOMOS; k++) {
+        const t = k / GOMOS, w = k === GOMOS ? 0 : larg * (1 - 0.75 * t) * 0.5;
+        const cx = bx + tx * curva * t * t, cy = h * t * (1 - 0.18 * t * t), cz = bz + tz * curva * t * t;
+        c.copy(PE).lerp(MEIO, Math.min(1, t * 1.8)).lerp(ponta, Math.max(0, t * 1.4 - 0.4));
+        for (const s of k === GOMOS ? [0] : [-1, 1]) {
+          pos.push(cx + sx * w * s, cy, cz + sz * w * s);
+          // normal: quase para cima, um pouco para o lado que o fio tomba (a grama clareia junto com o chao)
+          nor.push(tx * 0.35, 1, tz * 0.35);
+          cor.push(c.r, c.g, c.b);
+          alt.push(t);
+        }
+      }
+      for (let k = 0; k < GOMOS; k++) {
+        const i = v0 + k * 2;
+        if (k < GOMOS - 1) idx.push(i, i + 1, i + 3, i, i + 3, i + 2);
+        else idx.push(i, i + 1, i + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(cor, 3));
+    geo.setAttribute('aH', new THREE.Float32BufferAttribute(alt, 1));
+    geo.normalizeNormals();
+    geo.setIndex(idx);
+
+    // onde plantar: grade de 1.35 com sorteio, ate 60 de distancia da beira do cais
+    const PASSO = 1.35, LONGE = 60, BEIRA = MURO + 0.8;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const p of pecas) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+    x0 -= LONGE + 40; x1 += LONGE + 40; z0 -= LONGE + 40; z1 += LONGE + 40;
+    const lista = [];
+    for (let z = z0; z < z1; z += PASSO) {
+      for (let x = x0; x < x1; x += PASSO) {
+        const px = x + (rnd() - 0.5) * PASSO * 0.9, pz = z + (rnd() - 0.5) * PASSO * 0.9;
+        const y = terreno(px, pz);
+        if (y < AGUA_Y + 0.15) continue;
+        let d = 1e9;                                  // distancia ate a pista (pelo lado das pecas)
+        for (const p of pecas) {
+          local(p, px, pz);
+          if (Q.s > -3 && Q.s < p.comp + 3) d = Math.min(d, Math.abs(Q.d));
+        }
+        if (d < BEIRA || d > LONGE || rnd() > 1 - Math.max(0, (d - LONGE * 0.7) / (LONGE * 0.3))) continue;
+        lista.push(px, y - 0.05, pz, rnd() * Math.PI * 2, 0.75 + rnd() * 0.55);
+      }
+    }
+    const n = lista.length / 5;
+    if (!n) return null;
+    const { mat, fim } = visual.grama();
+    const mats = new Float32Array(n * 16), xs = new Float32Array(n), zs = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const [x, y, z, g, e] = lista.slice(i * 5, i * 5 + 5);
+      mx.compose(v.set(x, y, z), q.setFromAxisAngle(eixoY, g), esc.set(e, e * (0.8 + ((i * 7919) % 13) / 30), e)).toArray(mats, i * 16);
+      xs[i] = x; zs[i] = z;
+    }
+    const im = new THREE.InstancedMesh(geo, mat, n);
+    im.name = 'grama';
+    im.castShadow = false; im.receiveShadow = true;
+    im.frustumCulled = false; im.count = 0; im.visible = false;
+    raiz.add(im);
+    if (visual.semAO) visual.semAO.push(im);       // fora da oclusao e do traco preto (fio fino vira borrao)
+    perto.push({ nome: 'grama', alc: GRAMA_ALC, xs, zs, mats: [mats], ims: [im] });
+    fim.value = GRAMA_ALC;
+    return { im, fim, n };
+  }
   /** mostra so as copias que estao perto da camera (troca de vez em quando, quando a camera andou) */
   function filtraPerto(cam, forca) {
     if (!forca && cam.distanceToSquared(camAnt) < 16) return;

@@ -113,7 +113,7 @@ const RECEITAS = [
 const AG = {
   uAgT: { value: 0 }, uAgY: { value: 0 }, uAgLiga: { value: 0 },
   uAgFluxo: { value: new THREE.Vector2(0, 1) }, uAgVel: { value: 2 },
-  uAgAbs: { value: new THREE.Vector3(0.060, 0.024, 0.019) },       // o quanto a agua come de vermelho, verde e azul por unidade
+  uAgAbs: { value: new THREE.Vector3(0.034, 0.0125, 0.0095) },     // o quanto a agua come de vermelho, verde e azul por unidade
   uAgCor: { value: new THREE.Color().setRGB(0.020, 0.150, 0.165) }, // a cor da propria agua (a luz espalhada nela)
   uAgSol: { value: new THREE.Color().setRGB(1.0, 0.95, 0.80) },
 };
@@ -160,7 +160,7 @@ function submerso(mat) {
           float agSome = 1.0 - smoothstep(0.12, 0.45, length(fwidth(agP2)));
           float agC = min(agCaustica(agP1, uAgT * 0.42), agCaustica(agP2, uAgT * 0.5 + 3.0)) * 1.6
                     + agCaustica(agP2, uAgT * 0.5 + 3.0) * 0.35;
-          agC *= agSome * clamp(agN.y * 0.8 + 0.2, 0.0, 1.0) * exp(-agProf * 0.055) * smoothstep(0.0, 0.5, agProf);
+          agC *= agSome * clamp(agN.y * 0.8 + 0.2, 0.0, 1.0) * exp(-agProf * 0.04) * smoothstep(0.0, 0.5, agProf);
           outgoingLight += diffuseColor.rgb * uAgSol * agC * 5.0;
           // a agua entre o olho e o ponto (e a que a luz do sol atravessou para chegar ate ele)
           float agL = length(vAgW - cameraPosition);
@@ -216,7 +216,7 @@ function aguaMaterial(mapaTex, ret) {
         float agEsp = (1.0 - smoothstep(0.05, 0.85, agProf)) * smoothstep(0.35, 0.75, agN2(agE) * 0.6 + agN2(agE * 2.7) * 0.4 + 0.25 * (1.0 - smoothstep(0.0, 0.4, agProf)));
         vec3 agCorpo = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
         vec3 agBrilho = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
-        float agA = mix(0.07, 0.95, agFres) * mix(0.55, 1.0, smoothstep(0.3, 4.0, agProf));
+        float agA = mix(0.035, 0.85, agFres) * mix(0.45, 1.0, smoothstep(0.3, 6.0, agProf));
         // a luz que as ondinhas juntam aparece de leve na propria superficie, no raso
         float agCa = agCaustica(vAgW.xz * 0.11 - uAgFluxo * uAgT * uAgVel * 0.015, uAgT * 0.5) * (1.0 - smoothstep(0.5, 5.0, agProf));
         agBrilho += uAgSol * agCa * 0.05;
@@ -315,7 +315,7 @@ class Contorno extends Pass {
       uniforms: {
         tDiffuse: { value: null }, tN: { value: this.alvo.texture }, tD: { value: this.alvo.depthTexture },
         uPx: { value: new THREE.Vector2(1, 1) }, uEsp: { value: 1 }, uPerto: { value: 0.1 }, uLonge: { value: 1000 },
-        uForca: { value: 0.92 }, uCor: { value: new THREE.Color(0.012, 0.010, 0.016) },
+        uForca: { value: 0.48 }, uCor: { value: new THREE.Color(0.012, 0.010, 0.016) },
       },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tN; uniform sampler2D tD;
@@ -610,6 +610,45 @@ export function criarVisual(renderer, scene, camera) {
       scene.add(agua);
       semAO.push(agua);               // na oclusao nao: o fundo e os corais continuam com a sombra de contato deles
       return agua;
+    },
+    /**
+     * Grama de fio: o material dos tufos (cada copia e um tufo de fios finos). Os fios balancam com o vento
+     * (rajadas que correm pelo campo), mudam de tom em manchas e encolhem ate sumir perto de uFim (sem corte seco).
+     * Atributo aH = altura no fio (0 no pe, 1 na ponta).
+     */
+    grama() {
+      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.7 });
+      mat.name = 'MAT_Grama_Fio';
+      const fim = { value: 90 };
+      injeta(mat, 'grama-fio', (sh) => {
+        Object.assign(sh.uniforms, { uAgT: AG.uAgT, uGrFim: fim });
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute float aH; uniform float uAgT; uniform float uGrFim;')
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+            vec3 grB = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+            // rajadas: ondas largas que correm pelo campo na direcao do vento, mais um tremido miudo
+            float grFase = dot(grB.xz, vec2(0.8, 0.6)) * 0.09 - uAgT * 1.6;
+            float grV = 0.55 + 0.45 * sin(grFase) * sin(grFase * 0.37 + 1.3) + 0.12 * sin(uAgT * 4.1 + grB.x * 0.7 + grB.z * 0.5);
+            vec3 grW = vec3(0.8, 0.0, 0.6) * grV * 0.42 * aH * aH;
+            mat3 grR = mat3(instanceMatrix);
+            transformed += transpose(grR) * grW / max(dot(grR[0], grR[0]), 1e-4);
+            transformed.y -= 0.18 * grV * aH * aH * aH;
+            float grD = length(grB.xz - cameraPosition.xz);
+            transformed *= 1.0 - smoothstep(uGrFim * 0.62, uGrFim, grD);`)
+          .replace('#include <color_vertex>', `#include <color_vertex>
+            {
+              vec3 grQ = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+              float grM = sin(grQ.x * 0.061 + sin(grQ.z * 0.043) * 2.0) * sin(grQ.z * 0.057 + 0.7) * 0.5 + 0.5;
+              float grP = fract(sin(dot(grQ.xz, vec2(12.9898, 78.233))) * 43758.5453);
+              vColor.rgb *= mix(vec3(0.86, 0.95, 0.82), vec3(1.12, 1.05, 0.80), grM) * (0.9 + 0.2 * grP);
+            }`);
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+            #ifdef DOUBLE_SIDED
+              normal *= faceDirection;      // os dois lados do fio usam a mesma normal (quase para cima): nada de lado escuro
+            #endif`);
+      });
+      return { mat, fim };
     },
     render(t) {
       ceu.material.uniforms.uT.value = t;
