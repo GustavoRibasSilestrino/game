@@ -45,17 +45,17 @@ function altura(x, z) {
   let h = 0;
   // lombadas inteiras (as duas rodas juntas)
   const c = faixa(x, -5, 5);
-  if (c > 0) for (const z0 of [18, 24, 30, 36]) h += c * lombo(z - z0, 0.22, 1.0);
+  if (c > 0) for (const z0 of [18, 24, 30, 36]) h += c * lombo(z - z0, 0.13, 1.1);
   // lombadas alternadas (uma roda de cada vez -> torce a suspensao)
   const a = faixa(x, 10, 20);
   if (a > 0) {
     const esq = sm(14.6, 15.4, x);
-    for (const z0 of [18, 26, 34]) h += a * esq * lombo(z - z0, 0.24, 0.9);
-    for (const z0 of [22, 30, 38]) h += a * (1 - esq) * lombo(z - z0, 0.24, 0.9);
+    for (const z0 of [18, 26, 34]) h += a * esq * lombo(z - z0, 0.14, 1.0);
+    for (const z0 of [22, 30, 38]) h += a * (1 - esq) * lombo(z - z0, 0.14, 1.0);
   }
   // costela de vaca
   const w = faixa(x, -20, -10) * faixa(z, 16, 40, 2);
-  if (w > 0) h += w * 0.07 * (0.5 + 0.5 * Math.sin((2 * Math.PI * z) / 1.5));
+  if (w > 0) h += w * 0.045 * (0.5 + 0.5 * Math.sin((2 * Math.PI * z) / 1.5));
   // morro
   h += 2.4 * Math.exp(-((x * x) + (z - 72) ** 2) / (2 * 8 * 8));
   // rampa (cumeeira) atras da largada
@@ -163,7 +163,7 @@ function corte(mat) {
 // ------------------------------------------------------------------ carrinho
 const carro = {
   pronto: false, x: 0, z: 0, psi: 0, v: 0, delta: 0, giro: 0,
-  zc: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0, comp: [0, 0, 0, 0],
+  zc: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0, aLongS: 0, aLatS: 0, comp: [0, 0, 0, 0],
 };
 let ROOT, BODY, rodas = [], eixos = [], miras = [];
 let R = 0.605, ENTRE_EIXOS = 1.77;
@@ -224,7 +224,7 @@ new GLTFLoader().load('assets/monster_caixa.glb', (gltf) => {
 });
 
 function reiniciar() {
-  Object.assign(carro, { x: 0, z: 0, psi: 0, v: 0, delta: 0, giro: 0, zc: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0 });
+  Object.assign(carro, { x: 0, z: 0, psi: 0, v: 0, delta: 0, giro: 0, zc: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0, aLongS: 0, aLatS: 0 });
   for (const r of rodas) { r.alt = R; r.vel = 0; }
   cam.giro = 0;
   aplicar();
@@ -266,7 +266,8 @@ const tem = (...ks) => ks.some((k) => teclas.has(k));
 
 // --------------------------------------------------------------------- fisica
 const VMAX = 12, VRE = 5, ACEL = 7, FREIO = 14, ARRASTO = 1.0, ESTERCO = THREE.MathUtils.degToRad(21);
-const K = 30, AMORT = 2.3, I_TH = 0.75, I_PH = 0.30, XS = 0.60, BATENTE = 0.10, CURSO = -0.14;
+const K = 26, AMORT_C = 1.1, AMORT_R = 4.6,   // mola macia; amortecedor frouxo na batida e firme na volta
+   I_TH = 0.75, I_PH = 0.30, XS = 0.60, BATENTE = 0.10, CURSO = -0.14;
 const DESLOC = [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4];
 
 function passo(dt) {
@@ -299,6 +300,10 @@ function passo(dt) {
   }
   c.giro += (c.v * dt) / R;
   const aLat = c.v * wz;
+  // a carroceria sente a aceleracao aos poucos (sem tranco) e so um pouco: empina/inclina de leve
+  const suave = Math.min(1, dt / 0.22);
+  c.aLongS += (Math.max(-9, Math.min(9, aLong)) - c.aLongS) * suave;
+  c.aLatS += (Math.max(-10, Math.min(10, aLat)) - c.aLatS) * suave;
 
   // suspensao: cada roda segue o chao; a carroceria e uma massa sobre 4 molas com amortecedor
   const s2 = Math.sin(c.psi), c2 = Math.cos(c.psi);
@@ -312,14 +317,14 @@ function passo(dt) {
     const yb = -r.zl, xs = Math.sign(r.x) * XS;
     const comp = (alt - R) - (c.zc + yb * c.th - xs * c.ph);
     const dcomp = r.vel - (c.vzc + yb * c.vth - xs * c.vph);
-    let F = K * comp + AMORT * dcomp;
-    if (comp > BATENTE) F += 900 * (comp - BATENTE) + 6 * Math.max(dcomp, 0);
+    let F = K * comp + (dcomp > 0 ? AMORT_C : AMORT_R) * dcomp;
+    if (comp > BATENTE) F += 700 * (comp - BATENTE) + 4 * Math.max(dcomp, 0);
     if (comp < CURSO) F += 900 * (comp - CURSO);
     Fz += F; Tth += F * yb; Tph += F * -xs;
     c.comp[i] = comp;
   });
-  Tth += -aLong * 2.2;
-  Tph += -aLat * 0.6;
+  Tth += -c.aLongS * 0.40;
+  Tph += -c.aLatS * 0.14;
   c.vzc += Fz * dt; c.zc += c.vzc * dt;
   c.vth += (Tth / I_TH) * dt; c.th += c.vth * dt;
   c.vph += (Tph / I_PH) * dt; c.ph += c.vph * dt;
