@@ -12,6 +12,7 @@ html, body {
 }
 #carregando .titulo { font-size: clamp(28px, 6vw, 56px); font-weight: 800; letter-spacing: .5px; }
 #carregando-txt { opacity: .75; }
+#carregando .dica { opacity: .5; font-size: 13px; }
 #carregando.some { opacity: 0; pointer-events: none; }
 
 .painel {
@@ -23,6 +24,10 @@ html, body {
 .ajuda { right: 16px; top: 16px; }
 .ajuda b { color: #ffd27a; }
 .camera { left: 16px; top: 16px; font-weight: 600; }
+.ajuda span { opacity: .7; }
+.volta { left: 50%; top: 16px; transform: translateX(-50%); text-align: center; font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.volta b { color: #ffd27a; margin-right: 6px; }
+.volta span { display: block; font-size: 12px; opacity: .75; }
 .susp { left: 16px; bottom: 92px; }
 .susp .rotulo { font-weight: 700; margin-bottom: 6px; }
 .susp .grade { display: grid; grid-template-columns: repeat(4, 26px); gap: 8px; }
@@ -39,8 +44,10 @@ html, body {
   background: rgba(60, 34, 110, .6); color: #fff; font-size: 26px; touch-action: none;
 }
 #toque button.on { background: rgba(255, 150, 70, .75); }
+#toque button.buzina { width: 58px; height: 58px; font-size: 20px; align-self: center; }
 
 @media (max-width: 720px) {
   .ajuda { display: none; }
   .susp { bottom: 96px; }
+  .volta { font-size: 14px; top: 58px; }
 }

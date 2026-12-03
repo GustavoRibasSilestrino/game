@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>Monster Caixa — pista de teste</title>
+  <title>Monster Caixa — a pista da casa</title>
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
   {
@@ -20,6 +20,7 @@
   <div id="carregando">
     <div class="titulo">01 — Monster Caixa</div>
     <div id="carregando-txt">Carregando o carrinho…</div>
+    <div class="dica">Pista de brinquedo em volta da casa · loops, rampas, pontes e chicanes</div>
   </div>
 
   <div id="hud" hidden>
@@ -38,11 +39,14 @@
     <div class="painel ajuda">
       <b>W / S</b> acelera · freia e ré<br>
       <b>A / D</b> vira<br>
-      <b>Espaço</b> freio de mão<br>
+      <b>Espaço</b> freio de mão · <b>H</b> buzina<br>
       <b>C</b> troca a câmera · <b>R</b> recomeça<br>
-      <b>Arrastar</b> gira a câmera · <b>Rolagem</b> zoom
+      <b>M</b> música · <b>G</b> gráficos<br>
+      <b>Arrastar</b> gira a câmera · <b>Rolagem</b> zoom<br>
+      <span id="musica">♪ música ligada</span>
     </div>
     <div class="painel camera" id="cam-nome">Câmera: perseguição</div>
+    <div class="painel volta" id="volta" hidden></div>
   </div>
 
   <div id="toque" hidden>
@@ -51,6 +55,7 @@
       <button data-k="KeyD">▶</button>
     </div>
     <div class="lado dir">
+      <button data-k="KeyH" class="buzina">📣</button>
       <button data-k="KeyS">▼</button>
       <button data-k="KeyW">▲</button>
     </div>

@@ -1,10 +1,18 @@
-// Monster Caixa — pista de teste fora do Blender.
+// Monster Caixa — a pista oficial: um circuito de brinquedo em volta da casa.
+// (index.html?teste abre a antiga pista de teste da suspensao.)
 // O carrinho vem de assets/monster_caixa.glb (exportado do Blender com o rig da suspensao).
 // Eixos do three.js aqui: X = esquerda do carro, Y = cima, Z = frente do carro.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { criarVisual, injeta, usaCSM, NIVEIS } from './visual.js';
+import { carregarPista } from './pista.js';
+import { Som } from './som.js';
 
 const $ = (id) => document.getElementById(id);
+const QS = new URLSearchParams(location.search);
+const TESTE = QS.has('teste');
+const limita = (v, a, b) => Math.min(b, Math.max(a, v));
+
 const canvas = $('jogo');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -13,35 +21,22 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
-const CEU = 0x1d1136;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(CEU);
-scene.fog = new THREE.Fog(CEU, 70, 230);
-
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 600);
 camera.position.set(0, 3.2, -8);
 
-scene.add(new THREE.HemisphereLight(0xcdbdff, 0x2a1848, 1.25));
-const sol = new THREE.DirectionalLight(0xfff0dc, 2.7);
-sol.castShadow = true;
-sol.shadow.mapSize.set(2048, 2048);
-sol.shadow.camera.left = -14; sol.shadow.camera.right = 14;
-sol.shadow.camera.top = 14; sol.shadow.camera.bottom = -14;
-sol.shadow.camera.near = 1; sol.shadow.camera.far = 90;
-sol.shadow.bias = -0.0005;
-sol.shadow.normalBias = 0.03;
-scene.add(sol, sol.target);
-const contra = new THREE.DirectionalLight(0xb48cff, 0.9);
-contra.position.set(-20, 18, -25);
-scene.add(contra);
+let visual = null;     // ceu, sol, sombras e pos-processamento da pista oficial
+let pista = null;      // o circuito (quando carregar)
+let sol = null;        // luz da pista de teste
+const som = new Som();
 
-// ------------------------------------------------------------------ terreno
+// ------------------------------------------------------------- pista de teste
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lombo = (d, h, w) => (Math.abs(d) < w ? h * Math.cos((Math.PI * d) / (2 * w)) ** 2 : 0);
 const faixa = (x, x0, x1, e = 1) => sm(x0 - e, x0, x) * (1 - sm(x1, x1 + e, x));
 
-/** altura do chao em qualquer ponto (a area em volta da largada e plana) */
-function altura(x, z) {
+/** altura do chao da pista de teste (a area em volta da largada e plana) */
+function alturaTeste(x, z) {
   let h = 0;
   // lombadas inteiras (as duas rodas juntas)
   const c = faixa(x, -5, 5);
@@ -65,14 +60,32 @@ function altura(x, z) {
   if (r > 0) h += r * (0.25 + 0.18 * Math.sin(x * 1.3) * Math.cos(z * 1.1) + 0.12 * Math.sin(x * 2.7 + 1.3) * Math.sin(z * 2.3));
   return h;
 }
-
+let altura = alturaTeste;      // na pista oficial vira a altura do circuito
 const LIMITE = 120;
-{
+
+function cenarioTeste() {
+  const CEU = 0x1d1136;
+  scene.background = new THREE.Color(CEU);
+  scene.fog = new THREE.Fog(CEU, 70, 230);
+  scene.add(new THREE.HemisphereLight(0xcdbdff, 0x2a1848, 1.25));
+  sol = new THREE.DirectionalLight(0xfff0dc, 2.7);
+  sol.castShadow = true;
+  sol.shadow.mapSize.set(2048, 2048);
+  sol.shadow.camera.left = -14; sol.shadow.camera.right = 14;
+  sol.shadow.camera.top = 14; sol.shadow.camera.bottom = -14;
+  sol.shadow.camera.near = 1; sol.shadow.camera.far = 90;
+  sol.shadow.bias = -0.0005;
+  sol.shadow.normalBias = 0.03;
+  scene.add(sol, sol.target);
+  const contra = new THREE.DirectionalLight(0xb48cff, 0.9);
+  contra.position.set(-20, 18, -25);
+  scene.add(contra);
+
   const TAM = 260, SEG = 520;
   const geo = new THREE.PlaneGeometry(TAM, TAM, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) p.setY(i, altura(p.getX(i), p.getZ(i)));
+  for (let i = 0; i < p.count; i++) p.setY(i, alturaTeste(p.getX(i), p.getZ(i)));
   geo.computeVertexNormals();
   // textura quadriculada: 1 ladrilho = 4 m (celulas de 2 m)
   const cv = document.createElement('canvas');
@@ -94,29 +107,32 @@ const LIMITE = 120;
     new THREE.MeshStandardMaterial({ color: 0x241646, roughness: 1 }));
   fundo.position.y = -0.03;
   scene.add(fundo);
+
+  const placa = (texto, x, z, y = 6) => {
+    const c2 = document.createElement('canvas');
+    c2.width = 512; c2.height = 128;
+    const g2 = c2.getContext('2d');
+    g2.fillStyle = 'rgba(64,36,120,.92)';
+    g2.beginPath(); g2.roundRect(4, 14, 504, 100, 50); g2.fill();
+    g2.fillStyle = '#fff'; g2.font = '800 54px system-ui, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
+    g2.fillText(texto, 256, 66);
+    const t = new THREE.CanvasTexture(c2);
+    t.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, fog: true, depthWrite: false }));
+    s.scale.set(5, 1.25, 1);
+    s.position.set(x, alturaTeste(x, z) + y, z);
+    scene.add(s);
+  };
+  placa('Lombadas', 0, 27);
+  placa('Alternadas', 15, 28);
+  placa('Costela', -15, 28);
+  placa('Morro', 0, 72, 8);
+  placa('Rampa', 0, -30, 7);
+  placa('Terreno irregular', 45, 60, 6.5);
 }
 
-function placa(texto, x, z, y = 6) {
-  const cv = document.createElement('canvas');
-  cv.width = 512; cv.height = 128;
-  const g = cv.getContext('2d');
-  g.fillStyle = 'rgba(64,36,120,.92)';
-  g.beginPath(); g.roundRect(4, 14, 504, 100, 50); g.fill();
-  g.fillStyle = '#fff'; g.font = '800 54px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(texto, 256, 66);
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, fog: true, depthWrite: false }));
-  s.scale.set(5, 1.25, 1);
-  s.position.set(x, altura(x, z) + y, z);
-  scene.add(s);
-}
-placa('Lombadas', 0, 27);
-placa('Alternadas', 15, 28);
-placa('Costela', -15, 28);
-placa('Morro', 0, 72, 8);
-placa('Rampa', 0, -30, 7);
-placa('Terreno irregular', 45, 60, 6.5);
+if (TESTE) cenarioTeste();
+else visual = criarVisual(renderer, scene, camera);
 
 // --------------------------------------------------------- materiais de papelao
 const RUIDO = `
@@ -127,7 +143,7 @@ float mcRuido(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f*f*(3.0-2.0*f)
 `;
 /** ondas do papelao (listras finas na altura) + manchas, calculadas na posicao do objeto */
 function papelao(mat, forca = 1) {
-  mat.onBeforeCompile = (sh) => {
+  injeta(mat, 'papelao' + forca, (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vMcObj;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMcObj = position;');
@@ -138,12 +154,11 @@ function papelao(mat, forca = 1) {
         float mcOnda = sin(mcFase) * (1.0 - smoothstep(0.5, 2.5, fwidth(mcFase)));
         float mcMancha = mcRuido(vMcObj * 3.0) * 0.6 + mcRuido(vMcObj * 11.0) * 0.4;
         diffuseColor.rgb *= (0.90 + 0.10 * mcOnda * ${forca.toFixed(2)}) * mix(0.76, 1.10, mcMancha);`);
-  };
-  mat.customProgramCacheKey = () => 'papelao' + forca;
+  });
 }
 /** borda cortada: furos escuros das flautas entre as duas capas (usa o UV feito no Blender) */
 function corte(mat) {
-  mat.onBeforeCompile = (sh) => {
+  injeta(mat, 'corte', (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vMcCorte;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_UV\n vMcCorte = uv;\n#else\n vMcCorte = vec2(0.0);\n#endif');
@@ -155,30 +170,32 @@ function corte(mat) {
         float mcFuro = smoothstep(-0.35, -0.15, sin(mcU)) * mcDentro;
         mcFuro = mix(mcFuro, 0.55 * mcDentro, smoothstep(1.0, 3.0, fwidth(mcU)));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.028, 0.012), mcFuro * 0.9);`);
-  };
+  });
   mat.defines = Object.assign({}, mat.defines, { USE_UV: '' });
-  mat.customProgramCacheKey = () => 'corte';
 }
 
 // ------------------------------------------------------------------ carrinho
 const carro = {
   pronto: false, x: 0, z: 0, psi: 0, v: 0, delta: 0, giro: 0,
   zc: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0, aLongS: 0, aLatS: 0, comp: [0, 0, 0, 0],
+  pi: 0, sAnt: 0, noAr: 0, raspando: 0, pouso: 0, loop: null, aLat: 0,
 };
+const MEIA_LARG = 1.32, MEIO_COMP = 1.75;       // a caixa do carro para as batidas
 let ROOT, BODY, rodas = [], eixos = [], miras = [];
 let R = 0.605, ENTRE_EIXOS = 1.77;
 const NEG_Z = new THREE.Vector3(0, 0, -1);
 const va = new THREE.Vector3(), vb = new THREE.Vector3(), vx = new THREE.Vector3(), vy = new THREE.Vector3(), vz = new THREE.Vector3();
 const mb = new THREE.Matrix4();
+const loopPos = new THREE.Vector3(), loopQuat = new THREE.Quaternion();
 
-new GLTFLoader().load('assets/monster_caixa.glb', (gltf) => {
+function montaCarro(gltf) {
   const g = gltf.scene;
   scene.add(g);
   const N = (n) => g.getObjectByName(n);
   ROOT = N('ROOT'); BODY = N('BODY_CTRL');
   rodas = ['FL', 'FR', 'RL', 'RR'].map((k) => {
     const ctrl = N('WHEEL_CTRL_' + k);
-    return { k, ctrl, spin: N('WHEEL_SPIN_' + k), steer: N('WHEEL_STEER_' + k), x: ctrl.position.x, zl: ctrl.position.z, alt: ctrl.position.y, vel: 0 };
+    return { k, ctrl, spin: N('WHEEL_SPIN_' + k), steer: N('WHEEL_STEER_' + k), x: ctrl.position.x, zl: ctrl.position.z, alt: ctrl.position.y, vel: 0, ar: false };
   });
   R = rodas[0].ctrl.position.y;
   ENTRE_EIXOS = Math.abs(rodas[0].zl - rodas[2].zl);
@@ -203,29 +220,79 @@ new GLTFLoader().load('assets/monster_caixa.glb', (gltf) => {
     if (nome === 'Papelao' || nome === 'Papelao_Interno') papelao(o.material, 1);
     else if (nome.startsWith('Tinta') || nome.startsWith('Papel_')) papelao(o.material, 0.6);
     else if (nome === 'Papelao_Corte') corte(o.material);
+    else usaCSM(o.material);
   });
-  // farois de verdade
-  for (const s of [1, -1]) {
-    const f = new THREE.SpotLight(0xffc978, 60, 28, 0.6, 0.6, 1.4);
-    f.position.set(s * 0.55, 1.4, 1.4);
-    f.target.position.set(s * 0.7, 0.2, 9);
-    BODY.add(f, f.target);
+  if (TESTE) {
+    // farois de verdade (so na pista de teste, que e de noite)
+    for (const s of [1, -1]) {
+      const f = new THREE.SpotLight(0xffc978, 60, 28, 0.6, 0.6, 1.4);
+      f.position.set(s * 0.55, 1.4, 1.4);
+      f.target.position.set(s * 0.7, 0.2, 9);
+      BODY.add(f, f.target);
+    }
   }
+}
+
+const loader = new GLTFLoader();
+const txt = (t) => { $('carregando-txt').textContent = t; };
+const pCarro = new Promise((ok, erro) => loader.load('assets/monster_caixa.glb', ok, (e) => {
+  if (e.total && !pista) txt('Carregando o carrinho… ' + Math.round((100 * e.loaded) / e.total) + '%');
+}, erro));
+const pPista = TESTE ? Promise.resolve(null)
+  : carregarPista({ loader, scene, visual, aviso: (n, t) => txt(`Montando a pista… ${n}/${t}`) });
+Promise.all([pCarro, pPista]).then(([gltf, p]) => {
+  montaCarro(gltf);
+  if (p) { pista = p; altura = p.altura; }
   carro.pronto = true;
   reiniciar();
   $('carregando').classList.add('some');
   $('hud').hidden = false;
+  $('volta').hidden = !pista;
   if (matchMedia('(pointer: coarse)').matches) $('toque').hidden = false;
-}, (e) => {
-  if (e.total) $('carregando-txt').textContent = 'Carregando o carrinho… ' + Math.round((100 * e.loaded) / e.total) + '%';
-}, (err) => {
-  $('carregando-txt').textContent = 'Não consegui carregar o carrinho (assets/monster_caixa.glb).';
+}).catch((err) => {
+  txt('Não consegui carregar o jogo (confira a pasta assets).');
   console.error(err);
+  window.monsterErro = String(err && err.stack || err);
 });
 
+// -------------------------------------------------------------------- voltas
+const volta = { n: 0, t0: null, ultima: null, melhor: Number(localStorage.getItem('monster-melhor')) || null, meio: false, rel: 0 };
+let tJogo = 0;
+const tempo = (t) => (t === null ? '–:––.––' : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`);
+
+function contaVolta() {
+  const c = carro, T = pista.total;
+  const rel = (pista.cum[c.pi] + c.sAnt - pista.uLinha + T) % T;        // quanto ja andou desde a linha de chegada
+  const ant = volta.rel;
+  volta.rel = rel;
+  if (rel > T * 0.4 && rel < T * 0.6) volta.meio = true;
+  if (ant > T * 0.9 && rel < T * 0.1) {                                  // cruzou a linha para a frente
+    if (volta.t0 !== null && volta.meio) {
+      volta.ultima = tJogo - volta.t0;
+      if (volta.melhor === null || volta.ultima < volta.melhor) {
+        volta.melhor = volta.ultima;
+        localStorage.setItem('monster-melhor', volta.melhor.toFixed(3));
+      }
+    }
+    if (volta.t0 === null || volta.meio) { volta.n++; volta.t0 = tJogo; }
+    volta.meio = false;
+  } else if (ant < T * 0.1 && rel > T * 0.9) volta.meio = false;         // voltou de re pela linha: nao vale
+}
+
 function reiniciar() {
-  Object.assign(carro, { x: 0, z: 0, psi: 0, v: 0, delta: 0, giro: 0, zc: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0, aLongS: 0, aLatS: 0 });
-  for (const r of rodas) { r.alt = R; r.vel = 0; }
+  const [x, z, psi] = pista ? pista.largada : [0, 0, 0];
+  Object.assign(carro, { x, z, psi, v: 0, delta: 0, giro: 0, zc: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0, aLongS: 0, aLatS: 0,
+    pi: 0, sAnt: 0, noAr: 0, raspando: 0, pouso: 0, loop: null, aLat: 0 });
+  if (pista) {
+    carro.pi = pista.foco = Math.max(0, pista.acha(x, z, 0));
+    carro.sAnt = pista.Q.s;
+    pista.reiniciaObst();
+    Object.assign(volta, { n: 0, t0: null, ultima: null, meio: false });
+    volta.rel = (pista.cum[carro.pi] + carro.sAnt - pista.uLinha + pista.total) % pista.total;
+  }
+  const h = altura(x, z);
+  carro.zc = h;
+  for (const r of rodas) { r.alt = h + R; r.vel = 0; r.ar = false; }
   cam.giro = 0;
   aplicar();
   posicionarCamera(1);
@@ -235,15 +302,29 @@ function reiniciar() {
 const teclas = new Set();
 const cam = { modo: 0, giro: 0, incl: 0.33, dist: 8.5, arrastando: false };
 const MODOS = ['perseguição', 'de perto (suspensão)', 'de cima'];
+let qualAuto = !TESTE && !QS.get('q') && !localStorage.getItem('monster-graficos');
+function rotulo() {
+  $('cam-nome').textContent = 'Câmera: ' + MODOS[cam.modo] + (visual ? ' · Gráficos: ' + visual.nivel : '');
+}
+function qualidade(q, manual) {
+  if (!visual || !NIVEIS.includes(q)) return;
+  visual.qualidade(q);
+  if (manual) { qualAuto = false; localStorage.setItem('monster-graficos', q); }
+  rotulo();
+}
 addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  som.inicia();
   if (e.repeat) return;
   teclas.add(e.code);
   if (e.code === 'KeyR') reiniciar();
-  if (e.code === 'KeyC') { cam.modo = (cam.modo + 1) % MODOS.length; cam.giro = 0; $('cam-nome').textContent = 'Câmera: ' + MODOS[cam.modo]; }
+  if (e.code === 'KeyC') { cam.modo = (cam.modo + 1) % MODOS.length; cam.giro = 0; rotulo(); }
+  if (e.code === 'KeyM') $('musica').textContent = som.musica() ? '♪ música ligada' : '♪ música desligada';
+  if (e.code === 'KeyG' && visual) qualidade(NIVEIS[(NIVEIS.indexOf(visual.nivel) + 1) % NIVEIS.length], true);
 });
 addEventListener('keyup', (e) => teclas.delete(e.code));
 addEventListener('blur', () => teclas.clear());
+addEventListener('pointerdown', () => som.inicia());
 canvas.addEventListener('pointerdown', (e) => { cam.arrastando = true; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointerup', () => { cam.arrastando = false; });
 canvas.addEventListener('pointermove', (e) => {
@@ -255,7 +336,7 @@ canvas.addEventListener('dblclick', () => { cam.giro = 0; });
 addEventListener('wheel', (e) => { cam.dist = Math.min(22, Math.max(4.5, cam.dist * (1 + Math.sign(e.deltaY) * 0.1))); }, { passive: true });
 for (const b of document.querySelectorAll('#toque button')) {
   const k = b.dataset.k;
-  const liga = (e) => { e.preventDefault(); teclas.add(k); b.classList.add('on'); };
+  const liga = (e) => { e.preventDefault(); som.inicia(); teclas.add(k); b.classList.add('on'); };
   const desliga = (e) => { e.preventDefault(); teclas.delete(k); b.classList.remove('on'); };
   b.addEventListener('pointerdown', liga);
   b.addEventListener('pointerup', desliga);
@@ -269,17 +350,13 @@ const VMAX = 12, VRE = 5, ACEL = 7, FREIO = 14, ARRASTO = 1.0, ESTERCO = THREE.M
 const K = 26, AMORT_C = 1.1, AMORT_R = 4.6,   // mola macia; amortecedor frouxo na batida e firme na volta
    I_TH = 0.75, I_PH = 0.30, XS = 0.60, BATENTE = 0.10, CURSO = -0.14;
 const DESLOC = [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4];
+const GRAV = 24;            // queda das rodas no ar (pulo da rampa)
+const GRAV_LOOP = 4;        // o quanto a subida do loop segura o carro
+const volta2pi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-function passo(dt) {
+/** acelerador, freio e arrasto (igual no chao e dentro do loop) */
+function motor(dt, acel, ladeira) {
   const c = carro;
-  const acel = (tem('KeyW', 'ArrowUp') ? 1 : 0) - (tem('KeyS', 'ArrowDown') ? 1 : 0);
-  const vira = (tem('KeyA', 'ArrowLeft') ? 1 : 0) - (tem('KeyD', 'ArrowRight') ? 1 : 0);
-  const v0 = c.v;
-  const sn = Math.sin(c.psi), cs = Math.cos(c.psi);
-  // ladeira: a gravidade puxa o carro
-  const hf = altura(c.x + sn * ENTRE_EIXOS / 2, c.z + cs * ENTRE_EIXOS / 2);
-  const hr = altura(c.x - sn * ENTRE_EIXOS / 2, c.z - cs * ENTRE_EIXOS / 2);
-  const ladeira = (hf - hr) / ENTRE_EIXOS;
   if (tem('Space')) {
     const dv = FREIO * 1.3 * dt;
     c.v = Math.abs(c.v) <= dv ? 0 : c.v - Math.sign(c.v) * dv;
@@ -288,31 +365,149 @@ function passo(dt) {
   else { c.v -= c.v * Math.min(1, ARRASTO * dt); if (Math.abs(c.v) < 0.03 && Math.abs(ladeira) < 0.02) c.v = 0; }
   if (!tem('Space')) c.v -= 6.0 * ladeira * dt;
   c.v = Math.min(VMAX, Math.max(-VRE, c.v));
-  const aLong = (c.v - v0) / dt + 6.0 * ladeira;
+}
+
+function passo(dt) {
+  const c = carro;
+  const acel = (tem('KeyW', 'ArrowUp') ? 1 : 0) - (tem('KeyS', 'ArrowDown') ? 1 : 0);
+  const vira = (tem('KeyA', 'ArrowLeft') ? 1 : 0) - (tem('KeyD', 'ArrowRight') ? 1 : 0);
+  if (c.loop) { passoLoop(dt, acel); return; }
+  const v0 = c.v;
+  const sn = Math.sin(c.psi), cs = Math.cos(c.psi);
+  const noAr = pista !== null && c.noAr === 4;      // as quatro rodas no ar: sem motor, sem freio e sem volante
+  // ladeira: a gravidade puxa o carro
+  let ladeira;
+  if (pista) ladeira = limita((rodas[0].alt + rodas[1].alt - rodas[2].alt - rodas[3].alt) / (2 * ENTRE_EIXOS), -0.7, 0.7);
+  else {
+    const hf = altura(c.x + sn * ENTRE_EIXOS / 2, c.z + cs * ENTRE_EIXOS / 2);
+    const hr = altura(c.x - sn * ENTRE_EIXOS / 2, c.z - cs * ENTRE_EIXOS / 2);
+    ladeira = (hf - hr) / ENTRE_EIXOS;
+  }
+  if (!noAr) motor(dt, acel, ladeira);
+  const aLong = noAr ? 0 : (c.v - v0) / dt + 6.0 * ladeira;
   const dmax = ESTERCO / (1 + Math.abs(c.v) / 9);
   c.delta += (vira * dmax - c.delta) * Math.min(1, 9 * dt);
-  const wz = (c.v / ENTRE_EIXOS) * Math.tan(c.delta);
+  const wz = noAr ? 0 : (c.v / ENTRE_EIXOS) * Math.tan(c.delta);
   c.psi += wz * dt;
+  const xa = c.x, za = c.z;
   c.x += Math.sin(c.psi) * c.v * dt;
   c.z += Math.cos(c.psi) * c.v * dt;
-  if (Math.abs(c.x) > LIMITE || Math.abs(c.z) > LIMITE) {
+  if (pista) paredes(dt, xa, za);
+  else if (Math.abs(c.x) > LIMITE || Math.abs(c.z) > LIMITE) {
     c.x = Math.min(LIMITE, Math.max(-LIMITE, c.x)); c.z = Math.min(LIMITE, Math.max(-LIMITE, c.z)); c.v *= 0.5;
   }
   c.giro += (c.v * dt) / R;
   const aLat = c.v * wz;
+  c.aLat = aLat;
   // a carroceria sente a aceleracao aos poucos (sem tranco) e so um pouco: empina/inclina de leve
   const suave = Math.min(1, dt / 0.22);
   c.aLongS += (Math.max(-9, Math.min(9, aLong)) - c.aLongS) * suave;
   c.aLatS += (Math.max(-10, Math.min(10, aLat)) - c.aLatS) * suave;
+  suspensao(dt, c.loop !== null);
+}
 
-  // suspensao: cada roda segue o chao; a carroceria e uma massa sobre 4 molas com amortecedor
+/** muros de blocos, guarda-corpos, funil e entrada do loop */
+function paredes(dt, xa, za) {
+  const c = carro, M = pista.M;
+  let i = pista.acha(c.x, c.z, c.pi, 4);
+  if (i < 0) i = pista.acha(c.x, c.z, c.pi);
+  if (i < 0) { c.x = xa; c.z = za; c.v *= -0.3; return; }
+  let s = pista.Q.s, d = pista.Q.d;
+  const p = pista.pecas[i];
+  // a faixa da esquerda leva para dentro do loop
+  if (p.tipo === 'Loop' && i === c.pi && c.v > 0 && c.sAnt < M.LOOP_ZC && s >= M.LOOP_ZC && d > 0.9) {
+    c.loop = { i, th: 0, e: limita(d - M.LOOP_X, -0.22, 0.22) };
+    pista.loop(i, 0, c.loop.e, loopPos, loopQuat);
+    c.zc -= M.NIVEL;
+    c.pi = pista.foco = i; c.sAnt = s;
+    return;
+  }
+  // de re nao da para subir de volta na rampa: o fim dela e um degrau
+  const ant = pista.pecas[(i + pista.pecas.length - 1) % pista.pecas.length];
+  if (ant.tipo === 'Rampa' && c.v < 0 && s < 1.7 && c.zc < M.NIVEL + 0.6) {
+    const pt = pista.ponto(i, 1.7, d);
+    c.x = pt.x; c.z = pt.z; s = 1.7;
+    if (c.v < -1) som.batida(-c.v, 'bloco');
+    c.v = 0;
+  }
+  const L = pista.limites(i, s);
+  const sobra = d > L.max ? d - L.max : d < L.min ? d - L.min : 0;
+  if (sobra !== 0) {
+    if (Math.abs(sobra) > 0.8) {
+      // um degrau nos limites (arco do loop, fim do funil): e uma batida de frente
+      c.x = xa; c.z = za;
+      if (Math.abs(c.v) > 1) som.batida(Math.abs(c.v), 'bloco');
+      c.v *= -0.25;
+      return;
+    }
+    const a = pista.tang(i, s), ca = Math.cos(a), sa = Math.sin(a);
+    c.x -= sobra * ca; c.z += sobra * sa;                // empurra de volta para dentro
+    const e = volta2pi(c.psi - a);
+    const vl = c.v * Math.sin(e);                        // velocidade de lado (para a esquerda)
+    if (vl * sobra > 0) {
+      if (c.raspando <= 0) {                             // a pancada de chegada
+        if (Math.abs(vl) > 0.8) som.batida(Math.abs(vl) * 1.6, 'bloco');
+        c.v *= 1 - 0.55 * Math.min(1, Math.abs(Math.sin(e)) * 1.4);
+      }
+      const e2 = Math.abs(e) > Math.PI / 2 ? e - Math.sign(e) * Math.PI : e;      // alinha com a pista (de frente ou de re)
+      c.psi -= e2 * Math.min(1, 7 * dt);
+      c.v -= c.v * Math.min(1, 0.9 * dt);
+      c.raspando = 0.12;
+    }
+  }
+  c.pi = pista.foco = i; c.sAnt = s;
+}
+
+/** dentro do loop o carro anda preso ao trilho: th vai de 0 (entrada) a 2pi (saida, na faixa da direita) */
+function passoLoop(dt, acel) {
+  const c = carro, L = c.loop, M = pista.M;
+  motor(dt, acel, 0);
+  c.v -= GRAV_LOOP * Math.sin(L.th) * dt;
+  c.v = limita(c.v, -VMAX, VMAX);
+  L.th += (c.v / M.R_LOOP) * dt;
+  c.delta += (0 - c.delta) * Math.min(1, 9 * dt);
+  c.giro += (c.v * dt) / R;
+  const p = pista.pecas[L.i];
+  if (L.th >= 2 * Math.PI || L.th <= 0) {
+    const frente = L.th > 0;
+    const pt = pista.ponto(L.i, M.LOOP_ZC + (frente ? 0.05 : -0.05), (frente ? -M.LOOP_X : M.LOOP_X) + L.e);
+    c.x = pt.x; c.z = pt.z; c.psi = p.giro; c.sAnt = M.LOOP_ZC + (frente ? 0.05 : -0.05);
+    c.zc += M.NIVEL;
+    for (const r of rodas) { r.alt = M.NIVEL + R; r.vel = 0; r.ar = false; }
+    c.loop = null;
+    return;
+  }
+  pista.loop(L.i, L.th, L.e, loopPos, loopQuat);
+  c.x = loopPos.x; c.z = loopPos.z; c.psi = p.giro;
+  c.aLongS *= 1 - Math.min(1, dt / 0.22);
+  c.aLatS *= 1 - Math.min(1, dt / 0.22);
+  c.aLat = 0;
+  suspensao(dt, true);
+}
+
+/** cada roda segue o chao (ou cai, no ar); a carroceria e uma massa sobre 4 molas com amortecedor */
+function suspensao(dt, presa) {
+  const c = carro;
   const s2 = Math.sin(c.psi), c2 = Math.cos(c.psi);
-  let Fz = 0, Tth = 0, Tph = 0;
+  let Fz = 0, Tth = 0, Tph = 0, ar = 0;
   rodas.forEach((r, i) => {
-    const wx = c.x + r.x * c2 + r.zl * s2, wzp = c.z - r.x * s2 + r.zl * c2;
-    let alt = -1e9;
-    for (const o of DESLOC) alt = Math.max(alt, altura(wx + s2 * o, wzp + c2 * o) + Math.sqrt(R * R - o * o));
-    r.vel = (alt - r.alt) / dt;
+    let alt;
+    if (presa) { alt = R; r.vel = 0; r.ar = false; }
+    else {
+      const wx = c.x + r.x * c2 + r.zl * s2, wzp = c.z - r.x * s2 + r.zl * c2;
+      let alvo = -1e9;
+      for (const o of DESLOC) alvo = Math.max(alvo, altura(wx + s2 * o, wzp + c2 * o) + Math.sqrt(R * R - o * o));
+      if (pista) {
+        // a roda nao cai mais rapido que a gravidade: no fim da rampa ela voa
+        const queda = r.alt + (r.vel - GRAV * dt) * dt;
+        if (queda > alvo + 1e-4) { r.vel -= GRAV * dt; alt = queda; r.ar = true; ar++; }
+        else {
+          if (r.ar && r.vel < -4) c.pouso = Math.max(c.pouso, -r.vel);
+          r.vel = Math.min((alvo - r.alt) / dt, 9);
+          alt = alvo; r.ar = false;
+        }
+      } else { r.vel = (alvo - r.alt) / dt; alt = alvo; }
+    }
     r.alt = alt;
     const yb = -r.zl, xs = Math.sign(r.x) * XS;
     const comp = (alt - R) - (c.zc + yb * c.th - xs * c.ph);
@@ -323,6 +518,7 @@ function passo(dt) {
     Fz += F; Tth += F * yb; Tph += F * -xs;
     c.comp[i] = comp;
   });
+  c.noAr = ar;
   Tth += -c.aLongS * 0.40;
   Tph += -c.aLatS * 0.14;
   c.vzc += Fz * dt; c.zc += c.vzc * dt;
@@ -333,8 +529,8 @@ function passo(dt) {
 
 function aplicar() {
   const c = carro;
-  ROOT.position.set(c.x, 0, c.z);
-  ROOT.rotation.set(0, c.psi, 0);
+  if (c.loop) { ROOT.position.copy(loopPos); ROOT.quaternion.copy(loopQuat); }
+  else { ROOT.position.set(c.x, 0, c.z); ROOT.rotation.set(0, c.psi, 0); }
   BODY.position.set(0, c.zc, 0);
   BODY.rotation.set(c.th, 0, -c.ph, 'ZYX');
   for (const r of rodas) {
@@ -344,7 +540,7 @@ function aplicar() {
   }
   ROOT.updateMatrixWorld(true);
   // eixos rigidos: ficam no meio das duas rodas e inclinam junto
-  vz.set(Math.sin(c.psi), 0, Math.cos(c.psi));
+  vz.setFromMatrixColumn(ROOT.matrixWorld, 2).normalize();
   for (const e of eixos) {
     if (!e.no) continue;
     e.e.ctrl.getWorldPosition(va); e.d.ctrl.getWorldPosition(vb);
@@ -368,54 +564,118 @@ function aplicar() {
 
 // --------------------------------------------------------------------- camera
 // A camera nunca fica parada: em todos os modos ela anda junto com o carro.
-const alvoCam = new THREE.Vector3(), posCam = new THREE.Vector3();
+const alvoCam = new THREE.Vector3(), posCam = new THREE.Vector3(), olhoCam = new THREE.Vector3();
 function posicionarCamera(k) {
   const c = carro;
-  const base = altura(c.x, c.z) * 0.3 + c.zc;
+  const base = c.loop ? loopPos.y : altura(c.x, c.z) * 0.3 + c.zc;
   alvoCam.set(c.x, base + 1.35, c.z);
   let ang = c.psi + Math.PI + cam.giro, incl = cam.incl, dist = cam.dist;
   if (cam.modo === 1) { ang = c.psi + Math.PI * 0.62 + cam.giro; incl = 0.12; dist = Math.min(cam.dist, 6); alvoCam.y = base + 0.9; }
   if (cam.modo === 2) { incl = 1.32; dist = cam.dist * 1.9; }
+  if (c.loop && cam.modo !== 2) {                 // no loop a camera vai para o lado de fora, para o arco nao tapar o carro
+    const pt = pista.ponto(c.loop.i, pista.M.LOOP_ZC, 0);
+    alvoCam.set(pt.x, pista.M.NIVEL + pista.M.R_LOOP * 0.95, pt.z).lerp(loopPos, 0.35);
+    ang = c.psi + Math.PI + 1.05 + cam.giro; incl = 0.2; dist = Math.max(cam.dist, 8.5) * 1.75;
+  }
   posCam.set(alvoCam.x + Math.sin(ang) * Math.cos(incl) * dist, alvoCam.y + Math.sin(incl) * dist, alvoCam.z + Math.cos(ang) * Math.cos(incl) * dist);
   posCam.y = Math.max(posCam.y, altura(posCam.x, posCam.z) + 0.6);
   camera.position.lerp(posCam, k);
-  camera.lookAt(alvoCam);
-  sol.position.set(c.x + 16, 30, c.z - 12);
-  sol.target.position.set(c.x, 0, c.z);
+  olhoCam.lerp(alvoCam, Math.min(1, k * 3));       // o ponto para onde ela olha tambem desliza (sem tranco no loop)
+  camera.lookAt(olhoCam);
+  if (sol) {
+    sol.position.set(c.x + 16, 30, c.z - 12);
+    sol.target.position.set(c.x, 0, c.z);
+  }
 }
 
 // ----------------------------------------------------------------------- laco
 function ajustar() {
   const w = innerWidth, h = innerHeight;
+  if (visual) { visual.tamanho(w, h); return; }
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', ajustar);
+if (visual) visual.qualidade(NIVEIS.includes(QS.get('q')) ? QS.get('q') : NIVEIS.includes(localStorage.getItem('monster-graficos')) ? localStorage.getItem('monster-graficos') : 'ultra');
 ajustar();
+rotulo();
+
+let textoVolta = '';
+/** anda dt segundos de jogo (fisica, camera, painel e som) */
+function avanca(dt) {
+  const c = carro;
+  if (!c.pronto) return;
+  tJogo += dt;
+  const n = Math.max(1, Math.ceil(dt / (1 / 240)));
+  for (let i = 0; i < n; i++) {
+    passo(dt / n);
+    if (pista) {
+      const baixo = c.loop ? 1e9 : Math.min(rodas[0].alt, rodas[1].alt, rodas[2].alt, rodas[3].alt) - R;
+      pista.passoObst(dt / n, c, MEIA_LARG, MEIO_COMP, baixo, (f, tipo) => som.batida(f, tipo));
+      if (!c.loop) contaVolta();
+      c.raspando -= dt / n;
+    }
+  }
+  aplicar();
+  posicionarCamera(1 - Math.exp(-6 * dt));
+  if (pista) pista.atualiza(dt);
+  // painel
+  $('vel').textContent = Math.round(Math.abs(c.v) * 3.6);
+  rodas.forEach((r, i) => {
+    const el = $('s-' + r.k), comp = c.comp[i];
+    const px = Math.min(30, Math.abs(comp) * 230);
+    el.style.height = px + 'px';
+    el.style.bottom = comp >= 0 ? '50%' : `calc(50% - ${px}px)`;
+    el.style.background = comp >= 0 ? '#ff5a4d' : '#6fd0ff';
+  });
+  if (pista) {
+    const t = volta.t0 === null
+      ? '<b>Passe pelo pórtico</b> para começar a volta'
+      : `<b>Volta ${volta.n}</b> ${tempo(tJogo - volta.t0)}<span>Última ${tempo(volta.ultima)} · Melhor ${tempo(volta.melhor)}</span>`;
+    if (t !== textoVolta) { textoVolta = t; $('volta').innerHTML = t; }
+  }
+  // som
+  if (c.pouso > 0) { som.pouso(c.pouso); c.pouso = 0; }
+  const acel = (tem('KeyW', 'ArrowUp') ? 1 : 0) - (tem('KeyS', 'ArrowDown') ? 1 : 0);
+  const noAr = pista !== null && c.noAr === 4;
+  let freio = 0;
+  if (!noAr && !c.loop) {
+    if (tem('Space') && Math.abs(c.v) > 1) freio = 1;
+    else if (acel * c.v < 0 && Math.abs(c.v) > 1.5) freio = 0.6;
+    freio = Math.max(freio, Math.min(0.8, (Math.abs(c.aLat) - 8.5) / 5));
+  }
+  som.atualiza({ v: c.v, vmax: VMAX, acel, freio: Math.max(0, freio), raspa: c.raspando > 0 ? Math.min(1, Math.abs(c.v) / 7) : 0, noAr }, dt);
+  som.buzina(tem('KeyH'));
+}
+
+function desenha(t) {
+  if (visual) visual.render(t); else renderer.render(scene, camera);
+}
+
+// se o computador nao der conta, baixa os graficos sozinho (a tecla G escolhe na mao)
+const medida = { soma: 0, n: 0 };
+function mede(dt) {
+  if (!qualAuto || !visual || !carro.pronto || document.hidden || dt > 0.2) return;
+  medida.soma += dt; medida.n++;
+  if (medida.n < 90) return;
+  const media = medida.soma / medida.n;
+  medida.soma = medida.n = 0;
+  const i = NIVEIS.indexOf(visual.nivel);
+  if (media > 1 / 34 && i < NIVEIS.length - 1) qualidade(NIVEIS[i + 1], false);
+  else qualAuto = media > 1 / 50;        // esta folgado: nao mexe mais
+}
 
 let antes = performance.now();
 function quadro(agora) {
-  const dt = Math.min(0.05, (agora - antes) / 1000);
+  const bruto = (agora - antes) / 1000;
   antes = agora;
-  if (carro.pronto) {
-    const n = Math.max(1, Math.ceil(dt / (1 / 240)));
-    for (let i = 0; i < n; i++) passo(dt / n);
-    aplicar();
-    posicionarCamera(1 - Math.exp(-6 * dt));
-    $('vel').textContent = Math.round(Math.abs(carro.v) * 3.6);
-    rodas.forEach((r, i) => {
-      const el = $('s-' + r.k), comp = carro.comp[i];
-      const px = Math.min(30, Math.abs(comp) * 230);
-      el.style.height = px + 'px';
-      el.style.bottom = comp >= 0 ? '50%' : `calc(50% - ${px}px)`;
-      el.style.background = comp >= 0 ? '#ff5a4d' : '#6fd0ff';
-    });
-  }
-  renderer.render(scene, camera);
+  mede(bruto);
+  avanca(Math.min(0.05, bruto));
+  desenha(agora / 1000);
   requestAnimationFrame(quadro);
 }
 requestAnimationFrame(quadro);
 
 // para depurar pelo console
-window.monster = { carro, altura, reiniciar, teclas };
+window.monster = { carro, altura: (x, z) => altura(x, z), reiniciar, teclas, avanca, desenha, volta, som, get pista() { return pista; }, visual, scene, camera, renderer };
