@@ -1,5 +1,5 @@
 // Sons do jogo, todos feitos na hora com a Web Audio (nenhum arquivo de audio):
-// motor, freio/pneu cantando, raspao no muro, batidas, pouso, buzina e a trilha sonora.
+// motor, turbo, freio/pneu cantando, raspao na zebra, batidas, tchibum na agua, o rio, pouso, buzina e a trilha sonora.
 const midi = (n) => 440 * 2 ** ((n - 69) / 12);
 
 // trilha de desenho animado: 16 compassos em do maior, colcheias "puladas" (a 1a dura o dobro da 2a),
@@ -143,6 +143,32 @@ export class Som {
     this.vGanho = this.ganho(0, this.efeitos);
     vt.connect(this.vFiltro); this.vFiltro.connect(this.vGanho);
 
+    // turbo: o sopro do ar entrando (ruido que abre) e o assobio fino da turbina subindo
+    const tb = this.laco();
+    this.tFiltro = ctx.createBiquadFilter();
+    this.tFiltro.type = 'bandpass'; this.tFiltro.frequency.value = 900; this.tFiltro.Q.value = 0.8;
+    this.tGanho = this.ganho(0, this.efeitos);
+    tb.connect(this.tFiltro); this.tFiltro.connect(this.tGanho);
+    this.tAssobio = ctx.createOscillator();
+    this.tAssobio.type = 'sine'; this.tAssobio.frequency.value = 1800;
+    this.tAssobioG = this.ganho(0, this.efeitos);
+    this.tAssobio.connect(this.tAssobioG); this.tAssobio.start();
+    this.turboAnt = 0;
+
+    // o rio: agua correndo baixinho, que vai e volta
+    const rio = this.laco();
+    const rioF = ctx.createBiquadFilter();
+    rioF.type = 'lowpass'; rioF.frequency.value = 620; rioF.Q.value = 0.4;
+    const rioG = this.ganho(0.05, this.efeitos);
+    rio.connect(rioF); rioF.connect(rioG);
+    const ondaRio = ctx.createOscillator();
+    ondaRio.frequency.value = 0.13;
+    ondaRio.connect(this.ganho(0.018, rioG.gain)); ondaRio.start();
+    const rio2 = this.laco();
+    const rio2F = ctx.createBiquadFilter();
+    rio2F.type = 'bandpass'; rio2F.frequency.value = 2400; rio2F.Q.value = 1.6;
+    rio2.connect(rio2F); rio2F.connect(this.ganho(0.012, this.efeitos));
+
     // buzina: duas notas juntas
     this.bGanho = this.ganho(0, this.efeitos);
     const bf = ctx.createBiquadFilter();
@@ -180,7 +206,7 @@ export class Som {
   }
 
   /** chamado a cada quadro: v = velocidade, acel = -1..1, freio/raspa = 0..1, noAr = rodas fora do chao */
-  atualiza({ v, vmax, acel, freio, raspa, noAr }, dt) {
+  atualiza({ v, vmax, acel, freio, raspa, noAr, turbo = 0 }, dt) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime, va = Math.abs(v);
@@ -234,17 +260,64 @@ export class Som {
     // vento
     this.vGanho.gain.setTargetAtTime(0.03 + 0.12 * x * x, t, 0.1);
     this.vFiltro.frequency.setTargetAtTime(250 + 1500 * x, t, 0.1);
+    // turbo: ligou = "fuuu" abrindo; desligou = o alivio da valvula ("pssst")
+    this.tGanho.gain.setTargetAtTime(turbo * 0.16, t, 0.06);
+    this.tFiltro.frequency.setTargetAtTime(700 + 1900 * turbo + 900 * x, t, 0.12);
+    this.tAssobioG.gain.setTargetAtTime(turbo * 0.022, t, 0.08);
+    this.tAssobio.frequency.setTargetAtTime(1600 + 2600 * turbo * Math.min(1, va / vmax), t, 0.2);
+    if (this.turboAnt > 0.6 && turbo < this.turboAnt - 0.02 && !this.aliviou) { this.aliviou = true; this.alivio(t); }
+    if (turbo > this.turboAnt + 0.02) this.aliviou = false;
+    this.turboAnt = turbo;
   }
 
-  /** uma pancada. tipo: 'bloco' (muro), 'plastico' (cone), 'borracha' (pneus) */
+  /** valvula de alivio do turbo: um chiado curto que fecha */
+  alivio(t) {
+    const ctx = this.ctx;
+    const s = ctx.createBufferSource();
+    s.buffer = this.ruidoBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.Q.value = 2.2;
+    f.frequency.setValueAtTime(4200, t); f.frequency.exponentialRampToValueAtTime(1300, t + 0.35);
+    const g = this.ganho(0, this.efeitos);
+    g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    s.connect(f); f.connect(g);
+    s.start(t, Math.random(), 0.45);
+  }
+
+  /** algo caindo na agua: o "tchibum" (ruido que fecha) e o "bloop" da bolha */
+  splash(vol) {
+    const ctx = this.ctx, t = ctx.currentTime;
+    const s = ctx.createBufferSource();
+    s.buffer = this.ruidoBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.Q.value = 0.8;
+    f.frequency.setValueAtTime(5200, t); f.frequency.exponentialRampToValueAtTime(500, t + 0.5);
+    const g = this.ganho(0, this.efeitos);
+    g.gain.setValueAtTime(vol * 0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+    s.connect(f); f.connect(g);
+    s.start(t, Math.random(), 0.7);
+    for (let i = 0; i < 3; i++) {
+      const t0 = t + 0.05 + i * 0.07 + Math.random() * 0.05, f0 = 380 + Math.random() * 500;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f0 * 2.1, t0 + 0.08);
+      const og = this.ganho(0, this.efeitos);
+      og.gain.setValueAtTime(vol * 0.16, t0); og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.1);
+      o.connect(og); o.start(t0); o.stop(t0 + 0.12);
+    }
+  }
+
+  /** uma pancada. tipo: 'bloco' (zebra do cais), 'plastico' (cone), 'borracha' (pneus), 'madeira' (barril, caixote), 'agua' */
   batida(forca, tipo = 'bloco') {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
+    if (tipo === 'agua') { this.splash(Math.min(1, 0.3 + forca / 10)); return; }
     if (t - this.ultimaBatida < 0.05) return;
     this.ultimaBatida = t;
     const vol = Math.min(1, 0.15 + forca / 11);
-    const cfg = { bloco: ['bandpass', 900, 1.2, 0.2], plastico: ['bandpass', 1900, 2.5, 0.11], borracha: ['lowpass', 420, 0.8, 0.26] }[tipo] || ['lowpass', 800, 1, 0.2];
+    const cfg = { bloco: ['bandpass', 900, 1.2, 0.2], plastico: ['bandpass', 1900, 2.5, 0.11], borracha: ['lowpass', 420, 0.8, 0.26],
+      madeira: ['bandpass', 620, 1.8, 0.16] }[tipo] || ['lowpass', 800, 1, 0.2];
     const s = ctx.createBufferSource();
     s.buffer = this.ruidoBuf;
     const f = ctx.createBiquadFilter();

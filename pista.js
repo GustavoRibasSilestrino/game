@@ -1,54 +1,74 @@
-// Pista oficial: monta o circuito de brinquedo em volta da casa a partir de assets/pista/circuito.json
-// (gerado no Blender por blender/pista/build_circuito.py) e responde as perguntas da fisica:
+// Pista oficial: o circuito de cais em volta da casa de palafitas, no meio do rio. Monta tudo a partir de
+// assets/pista/circuito.json (gerado no Blender por blender/pista/build_tudo.py) e responde as perguntas da fisica:
 // em que peca o ponto esta, a que altura fica o chao, ate onde o carro pode ir de lado.
+// Tambem anima o rio: vitorias-regias e boias balancando, folhas descendo com a correnteza e cardumes nadando.
 import * as THREE from 'three';
 
-const lerp = (a, b, t) => a + (b - a) * Math.min(1, Math.max(0, t));
 const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /** os brinquedos soltos em cima da pista entram menores, do tamanho dos carrinhos */
 const ESC_OBST = 0.62;
 /** quanto cada brinquedo solto ocupa e pesa (r = raio, h = altura, peso = quanto freia o carro) */
 const PROP = {
-  Cone: { r: 0.40 * ESC_OBST, h: 1.05 * ESC_OBST, peso: 0.05, som: 'plastico' },
-  Pneus: { r: 0.58 * ESC_OBST, h: 1.38 * ESC_OBST, peso: 0.20, som: 'borracha' },
-  Barreira: { r: 0.80 * ESC_OBST, h: 0.87 * ESC_OBST, peso: 0.30, som: 'bloco' },
+  Cone: { r: 0.40 * ESC_OBST, h: 1.05 * ESC_OBST, peso: 0.05, som: 'plastico', boia: 0.55 },
+  Pneus: { r: 0.58 * ESC_OBST, h: 1.38 * ESC_OBST, peso: 0.20, som: 'borracha', boia: 0.35 },
+  Barreira: { r: 0.80 * ESC_OBST, h: 0.87 * ESC_OBST, peso: 0.30, som: 'bloco', boia: 0.45 },
+  Barril: { r: 0.56 * ESC_OBST, h: 1.30 * ESC_OBST, peso: 0.24, som: 'madeira', boia: 0.5 },
+  Caixote: { r: 0.62 * ESC_OBST, h: 1.15 * ESC_OBST, peso: 0.26, som: 'madeira', boia: 0.55 },
 };
 /** meia largura do carrinho: os limites de lado sao para o MEIO dele */
 const CARRO = 0.66;
 
+/**
+ * Ate onde cada coisa espalhada aparece (unidades do jogo). O resto e desenhado sempre.
+ * Debaixo d'agua a propria agua ja apaga o que esta longe, entao corais e companhia so existem perto da camera.
+ */
+const ALCANCE = [
+  [/^SM_(Coral|Anemona|Alga)/, 125],
+  [/^SM_(Ourico|Estrela|Concha|Seixos)/, 80],
+  [/^SM_Junco/, 170],
+  [/^SM_Pedra/, 240],
+  [/^SM_(Arvore|Pinheiro)/, 700],
+];
+/** o que nao faz sombra (fica debaixo d'agua ou e miudo demais para a sombra aparecer) */
+const SEM_SOMBRA = /^SM_(Coral|Anemona|Alga|Ourico|Estrela|Concha|Seixos|Peixe|Nenufar|Ninfeia|Folha|Cais_Amarra|Cais_Poste_Haste)/;
+
 export async function carregarPista({ loader, scene, visual, aviso }) {
   const D = await (await fetch('assets/pista/circuito.json')).json();
-  const arqs = ['pecas.glb', 'blocos.glb', 'acessorios.glb', 'casa.glb'];
+  const arqs = ['pecas.glb', 'acessorios.glb', 'casa.glb'];
   let feitos = 0;
   const glbs = await Promise.all(arqs.map((a) => new Promise((ok, erro) => {
     loader.load('assets/pista/' + a, (g) => { aviso(++feitos, arqs.length); ok(g); }, undefined, erro);
   })));
-  const [gPecas, gBlocos, gAcess, gCasa] = glbs;
+  const [gPecas, gAcess, gCasa] = glbs;
   for (const g of glbs) visual.prepara(g.scene);
 
-  const modelo = (g, nome) => {
-    const o = g.scene.getObjectByName(nome);
-    if (!o) throw new Error('falta o modelo ' + nome);
-    return o;
+  /** procura o modelo em todos os arquivos */
+  const modelo = (nome) => {
+    for (const g of glbs) {
+      const o = g.scene.getObjectByName(nome);
+      if (o) return o;
+    }
+    throw new Error('falta o modelo ' + nome);
   };
   /** as malhas de um modelo, com a posicao de cada uma dentro dele */
+  const cachePartes = new Map();
   const partes = (o) => {
+    if (cachePartes.has(o)) return cachePartes.get(o);
     const out = [];
     o.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(o.matrixWorld).invert();
     o.traverse((m) => { if (m.isMesh) out.push({ geo: m.geometry, mat: m.material, mx: new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld) }); });
+    cachePartes.set(o, out);
     return out;
   };
 
   const M = D.medidas, K = D.escala;
-  const { NIVEL, RC, ZEB, MURO, L_RAMPA, H_RAMPA, L_PONTE, H_PONTE, R_LOOP, LOOP_ZC, LOOP_X, Y_ALTO, R1_PAR, R2_PAR, L_PAREDE, S_PAREDE } = M;
-  const hRampa = (s) => NIVEL + H_RAMPA * limita(s / L_RAMPA, 0, 1) ** 1.7;
-  const hPonte = (s) => NIVEL + H_PONTE * (1 - Math.cos(2 * Math.PI * limita(s / L_PONTE, 0, 1))) / 2;
+  const { ZEB, MURO, RC = 9.6 } = M;
+  const AGUA_Y = D.agua ? D.agua.y : (M.AGUA_Y || 0);
 
   // ------------------------------------------------------------ perguntas da fisica
-  // trilho = pista em pe na parede (Sobe e Desce): ali o carro anda preso, como no loop
-  const pecas = D.pecas.map((p) => ({ ...p, cs: Math.cos(p.giro), sn: Math.sin(p.giro), curva: p.ang > 0, trilho: p.tipo === 'Sobe' || p.tipo === 'Desce' }));
+  const pecas = D.pecas.map((p) => ({ ...p, cs: Math.cos(p.giro), sn: Math.sin(p.giro), curva: p.ang > 0, R: p.r || RC, trilho: false }));
   const N = pecas.length;
   const cum = [];
   let total = 0;
@@ -62,9 +82,12 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     let lx = dx * p.cs - dz * p.sn;
     const lz = dx * p.sn + dz * p.cs;
     if (!p.curva) { Q.s = lz; Q.d = lx; return; }
+    const R = p.R;
     if (p.esp) lx = -lx;
-    Q.s = RC * Math.atan2(lz, RC - lx);
-    Q.d = RC - Math.hypot(lz, RC - lx);
+    let a = Math.atan2(lz, R - lx);
+    if (a < -Math.PI / 2 && p.ang > Math.PI) a += 2 * Math.PI;      // curva de mais de 180 graus (o grampo de 205)
+    Q.s = R * a;
+    Q.d = R - Math.hypot(lz, R - lx);
     if (p.esp) Q.d = -Q.d;
   }
   function dentro(i, x, z) {
@@ -82,39 +105,83 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     }
     return -1;
   }
-  // fora da pista: a grama, ou o assoalho do quarto (por onde a pista passa la no alto)
-  const quarto = D.casa.quarto;
-  const fora = (x, z) => (x > quarto.x0 * K && x < quarto.x1 * K && z > quarto.z0 * K && z < quarto.z1 * K ? quarto.y0 * K : 0);
-  /** altura do asfalto da peca i no ponto que acha() deixou em Q */
-  function chao(i) {
-    const p = pecas[i], t = p.tipo;
-    if (t === 'Rampa') return p.y + (Math.abs(Q.d) <= ZEB ? hRampa(Q.s) : NIVEL);
-    if (t === 'Ponte') return p.y + (Math.abs(Q.d) <= ZEB ? hPonte(Q.s) : NIVEL);
-    if (p.trilho) {                                   // so as duas pontas deitadas (o meio e em pe)
-      const zl = limita(t === 'Desce' ? L_PAREDE - Q.s : Q.s, 0, L_PAREDE);
-      if (zl < R1_PAR * 0.75) return NIVEL + R1_PAR - Math.sqrt(R1_PAR * R1_PAR - zl * zl);
-      const k = R1_PAR + R2_PAR - zl;
-      return NIVEL + Y_ALTO - R2_PAR + Math.sqrt(Math.max(0, R2_PAR * R2_PAR - k * k));
-    }
-    return p.y + NIVEL;
+
+  // altura do cais ao longo da volta (as subidas e descidas), de meio em meio
+  const PERFIL = D.perfil.y, PASSO_P = D.perfil.passo;
+  function alturaU(u) {
+    u = ((u % total) + total) % total;
+    const f = u / PASSO_P, j = Math.floor(f), t = f - j;
+    const a = PERFIL[Math.min(j, PERFIL.length - 1)], b = PERFIL[Math.min(j + 1, PERFIL.length - 1)];
+    return a + (b - a) * t;
   }
-  /** altura do chao: asfalto da peca (rampa e ponte sobem) ou o que houver fora da pista */
+  /** altura do tabuleiro da peca i no ponto que acha() deixou em Q */
+  const chao = (i) => alturaU(cum[i] + Q.s);
+
+  // fora do cais: o chao das margens e o fundo do rio, tirados da propria malha do leito (uma grade de alturas)
+  const leito = modelo('SM_Rio_Leito');
+  const MAPA = (() => {
+    const X0 = -340, X1 = 220, Z0 = -720, Z1 = 720, C = 2;
+    const nx = Math.round((X1 - X0) / C) + 1, nz = Math.round((Z1 - Z0) / C) + 1;
+    const h = new Float32Array(nx * nz).fill(NaN);
+    leito.updateMatrixWorld(true);
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    leito.traverse((m) => {
+      if (!m.isMesh) return;
+      const pos = m.geometry.attributes.position, idx = m.geometry.index;
+      const n = idx ? idx.count : pos.count;
+      for (let f = 0; f < n; f += 3) {
+        const i0 = idx ? idx.getX(f) : f, i1 = idx ? idx.getX(f + 1) : f + 1, i2 = idx ? idx.getX(f + 2) : f + 2;
+        a.fromBufferAttribute(pos, i0).applyMatrix4(m.matrixWorld);
+        b.fromBufferAttribute(pos, i1).applyMatrix4(m.matrixWorld);
+        c.fromBufferAttribute(pos, i2).applyMatrix4(m.matrixWorld);
+        const gx0 = Math.max(0, Math.ceil((Math.min(a.x, b.x, c.x) - X0) / C)), gx1 = Math.min(nx - 1, Math.floor((Math.max(a.x, b.x, c.x) - X0) / C));
+        const gz0 = Math.max(0, Math.ceil((Math.min(a.z, b.z, c.z) - Z0) / C)), gz1 = Math.min(nz - 1, Math.floor((Math.max(a.z, b.z, c.z) - Z0) / C));
+        if (gx0 > gx1 || gz0 > gz1) continue;
+        const det = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+        if (Math.abs(det) < 1e-9) continue;
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const z = Z0 + gz * C;
+          for (let gx = gx0; gx <= gx1; gx++) {
+            const x = X0 + gx * C;
+            const l1 = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / det;
+            const l2 = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / det;
+            const l3 = 1 - l1 - l2;
+            if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
+            const y = l1 * a.y + l2 * b.y + l3 * c.y, k = gz * nx + gx;
+            if (!(h[k] >= y)) h[k] = y;                 // o mais alto (a terra por cima do fundo, se encostar)
+          }
+        }
+      }
+    });
+    for (let k = 0; k < h.length; k++) if (Number.isNaN(h[k])) h[k] = -8;
+    return { X0, Z0, C, nx, nz, h, X1, Z1 };
+  })();
+  /** altura do chao (margem ou fundo do rio) em qualquer ponto */
+  function terreno(x, z) {
+    const { X0, Z0, C, nx, nz, h } = MAPA;
+    const fx = limita((x - X0) / C, 0, nx - 1.001), fz = limita((z - Z0) / C, 0, nz - 1.001);
+    const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, k = iz * nx + ix;
+    return (h[k] * (1 - tx) + h[k + 1] * tx) * (1 - tz) + (h[k + nx] * (1 - tx) + h[k + nx + 1] * tx) * tz;
+  }
+  /** o que houver fora do cais: a terra da margem, ou a superficie da agua */
+  const fora = (x, z) => Math.max(AGUA_Y, terreno(x, z));
+  /** altura do chao: o tabuleiro do cais (com as subidas e descidas) ou o que houver fora dele */
   function altura(x, z) {
     const i = acha(x, z, P.foco, 2);
     if (i < 0 || Math.abs(Q.d) > MURO) return fora(x, z);
     return chao(i);
   }
   /** rumo da pista no ponto s da peca i */
-  const tang = (i, s) => { const p = pecas[i]; return p.giro + (p.curva ? (p.esp ? -1 : 1) * s / RC : 0); };
+  const tang = (i, s) => { const p = pecas[i]; return p.giro + (p.curva ? (p.esp ? -1 : 1) * s / p.R : 0); };
   /** ponto do mundo em (s, d) da peca i */
   function ponto(i, s, d) {
     const p = pecas[i];
     let lx = d, lz = s, th = 0;
     if (p.curva) {
-      const dd = p.esp ? -d : d;
-      th = s / RC;
-      const r = RC - dd;
-      lx = RC - r * Math.cos(th); lz = r * Math.sin(th);
+      const R = p.R, dd = p.esp ? -d : d;
+      th = s / R;
+      const r = R - dd;
+      lx = R - r * Math.cos(th); lz = r * Math.sin(th);
       if (p.esp) { lx = -lx; th = -th; }
     }
     PT.x = p.x + lx * p.cs + lz * p.sn;
@@ -122,133 +189,206 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     PT.giro = p.giro + th;
     return PT;
   }
-  // ate onde o meio do carro pode ir de lado: muro de blocos, guarda-corpo da rampa e da ponte, funil do loop
-  const LIVRE = ZEB - CARRO - 0.09, FAIXA = 0.6;
-  const meia = (t) => (t === 'Rampa' || t === 'Ponte' || t === 'Sobe' || t === 'Desce' ? 3.55 - CARRO - 0.05 : LIVRE);
-  function limites(i, s) {
-    const p = pecas[i];
-    let m = meia(p.tipo);
-    const prox = meia(pecas[(i + 1) % N].tipo);
-    if (prox < m) m = lerp(m, prox, (s - (p.comp - 3)) / 3);        // vai apertando antes da rampa e da ponte
-    LIM.min = -m; LIM.max = m;
-    if (p.tipo === 'Loop') {
-      if (s < 0.5 || s >= LOOP_ZC + 5.2) return LIM;
-      if (s < 4.5) { const t = (s - 0.5) / 4; LIM.min = lerp(-LIVRE, LOOP_X - FAIXA, t); LIM.max = lerp(LIVRE, LOOP_X + FAIXA, t); }
-      else if (s < LOOP_ZC) { LIM.min = LOOP_X - FAIXA; LIM.max = LOOP_X + FAIXA; }       // a faixa que entra no loop
-      else { LIM.min = -LIVRE; LIM.max = LOOP_X - 1.9 - CARRO - 0.05; }                    // saiu: o arco do loop esta a esquerda
-    }
+  // ate onde o meio do carro pode ir de lado: as zebras das duas beiradas do cais
+  const LIVRE = ZEB - CARRO - 0.09;
+  function limites() {
+    LIM.min = -LIVRE; LIM.max = LIVRE;
     return LIM;
   }
-  /** ponto e eixos do carro dentro do loop (th de 0 a 2pi), ja no mundo */
-  const lN = new THREE.Vector3(), lU = new THREE.Vector3(), lT = new THREE.Vector3(), lC = new THREE.Vector3();
-  const lM = new THREE.Matrix4(), eixoY = new THREE.Vector3(0, 1, 0);
-  function loop(i, th, e, pos, quat) {
-    const p = pecas[i];
-    const x = LOOP_X - LOOP_X * (th - Math.sin(th)) / Math.PI + e;
-    lC.set(x, NIVEL + 0.015 + R_LOOP - R_LOOP * Math.cos(th), LOOP_ZC + R_LOOP * Math.sin(th));
-    lT.set(-(LOOP_X / Math.PI) * (1 - Math.cos(th)), R_LOOP * Math.sin(th), R_LOOP * Math.cos(th)).normalize();
-    lU.set(0, Math.cos(th), -Math.sin(th));
-    lU.addScaledVector(lT, -lU.dot(lT)).normalize();
-    lN.crossVectors(lU, lT).normalize();
-    for (const v of [lC, lT, lU, lN]) v.applyAxisAngle(eixoY, p.giro);
-    pos.set(p.x + lC.x, lC.y, p.z + lC.z);
-    quat.setFromRotationMatrix(lM.makeBasis(lN, lU, lT));
-  }
-  /**
-   * ponto e eixos do carro na pista da parede (s de 0 a S_PAREDE, e = lado), ja no mundo.
-   * Devolve o quanto o caminho sobe ali (1 = em pe subindo, -1 = em pe descendo): e o que a gravidade puxa.
-   */
-  const A1 = R1_PAR * Math.PI / 2, LV = Y_ALTO - R1_PAR - R2_PAR;
-  function trilho(i, s, e, pos, quat) {
-    const p = pecas[i], desce = p.tipo === 'Desce';
-    const u = limita(desce ? S_PAREDE - s : s, 0, S_PAREDE);
-    let z, y, tz, ty;
-    if (u < A1) { const t = u / R1_PAR; z = R1_PAR * Math.sin(t); y = NIVEL + R1_PAR * (1 - Math.cos(t)); tz = Math.cos(t); ty = Math.sin(t); }
-    else if (u < A1 + LV) { z = R1_PAR; y = NIVEL + R1_PAR + (u - A1); tz = 0; ty = 1; }
-    else { const t = (u - A1 - LV) / R2_PAR; z = R1_PAR + R2_PAR - R2_PAR * Math.cos(t); y = NIVEL + Y_ALTO - R2_PAR + R2_PAR * Math.sin(t); tz = Math.sin(t); ty = Math.cos(t); }
-    if (desce) { z = L_PAREDE - z; ty = -ty; }
-    lC.set(e, y, z); lT.set(0, ty, tz); lN.set(1, 0, 0); lU.set(0, tz, -ty);
-    for (const v of [lC, lT, lU, lN]) v.applyAxisAngle(eixoY, p.giro);
-    pos.set(p.x + lC.x, lC.y, p.z + lC.z);
-    quat.setFromRotationMatrix(lM.makeBasis(lN, lU, lT));
-    return ty;
-  }
+  /** quanto ja andou na volta (0 = inicio da primeira peca) */
+  const noLap = (i, s) => cum[i] + s;
 
   // -------------------------------------------------------------------- montagem
   const raiz = new THREE.Group();
   raiz.name = 'pista';
   scene.add(raiz);
   const P = {
-    D, K, M, pecas, cum, total, Q, LIM, PT, foco: 0, raiz,
-    acha, altura, tang, ponto, limites, loop, trilho,
+    D, K, M, pecas, cum, total, Q, LIM, PT, foco: 0, raiz, AGUA_Y,
+    acha, altura, tang, ponto, limites, noLap, terreno, alturaU,
+    loop: () => {}, trilho: () => 0,
     largada: D.largada, uLinha: cum[D.linha.peca] + D.linha.s,
   };
 
-  for (const p of pecas) {
-    const o = modelo(gPecas, 'SM_Pista_' + p.modelo).clone();
-    o.position.set(p.x, p.trilho ? 0 : p.y, p.z);
-    o.rotation.y = p.giro;
-    if (p.esp) o.scale.x = -1;
+  // os trechos do cais e o leito do rio ja vem no lugar
+  for (const nome of D.trechos) {
+    const o = modelo(nome);
     raiz.add(o);
+    if (nome === 'SM_Rio_Leito') o.traverse((m) => { if (m.isMesh) m.castShadow = false; });
   }
 
-  // muros: milhares de blocos, desenhados em lotes por regiao (cada bloco com a sua cor)
-  const mx = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), esc = new THREE.Vector3(1, 1, 1);
-  {
-    const matBloco = partes(modelo(gBlocos, 'SM_Muro_1x4'))[0].mat.clone();
-    matBloco.name = 'MAT_Plastico_Muro';
-    matBloco.color.set(0xffffff);
-    visual.material(matBloco);
-    const cores = D.cores.map((h) => new THREE.Color(h));
-    const SETOR = 56, lotes = new Map();
-    for (const [tipo, lista] of Object.entries(D.muros)) {
-      for (const b of lista) {
-        const k = tipo + '|' + Math.floor(b[0] / SETOR) + '|' + Math.floor(b[2] / SETOR);
-        if (!lotes.has(k)) lotes.set(k, { tipo, itens: [] });
-        lotes.get(k).itens.push(b);
+  // tudo o que se repete: postes, zebras, arvores, juncos, pedras, corais... em lotes por modelo
+  const mx = new THREE.Matrix4(), mb = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), esc = new THREE.Vector3(1, 1, 1);
+  const eul = new THREE.Euler(0, 0, 0, 'YXZ'), eixoY = new THREE.Vector3(0, 1, 0);
+  const perto = [];                         // lotes que so aparecem perto da camera
+  /**
+   * um lote de copias de um modelo. poe(i, m) escreve em m a matriz da copia i no mundo; xz(i) diz onde ela esta.
+   * alc = ate onde aparece (Infinity = sempre); sombra = se faz sombra
+   */
+  function lote(nome, n, poe, xz, alc, sombra) {
+    const pts = partes(modelo(nome));
+    // matriz de cada copia (ja multiplicada pela posicao de cada malha dentro do modelo)
+    const mats = pts.map(() => new Float32Array(n * 16));
+    const xs = new Float32Array(n), zs = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      poe(i, mx);
+      pts.forEach((pt, k) => { mb.multiplyMatrices(mx, pt.mx).toArray(mats[k], i * 16); });
+      [xs[i], zs[i]] = xz(i);
+    }
+    const ims = pts.map((pt, k) => {
+      const im = new THREE.InstancedMesh(pt.geo, pt.mat, n);
+      im.instanceMatrix.array.set(mats[k]);
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = sombra; im.receiveShadow = true;
+      im.name = nome;
+      raiz.add(im);
+      return im;
+    });
+    if (alc === Infinity) { for (const im of ims) im.computeBoundingSphere(); return; }
+    for (const im of ims) { im.frustumCulled = false; im.count = 0; im.visible = false; }
+    perto.push({ nome, alc, xs, zs, mats, ims });
+  }
+  for (const [nome, lista] of Object.entries(D.instancias)) {
+    if (!lista.length) continue;
+    lote(nome, lista.length, (i, m) => {
+      const [x, y, z, giro, sx = 1, sy = sx, sz = sx, incl = 0] = lista[i];        // escala e inclinacao sao opcionais
+      m.compose(v.set(x, y, z), q.setFromEuler(eul.set(-incl, giro, 0, 'YXZ')), esc.set(sx, sy, sz));
+    }, (i) => [lista[i][0], lista[i][2]], (ALCANCE.find(([re]) => re.test(nome)) || [null, Infinity])[1], !SEM_SOMBRA.test(nome));
+  }
+  // as plantas soltas da margem (em metros, como a casa: entram K vezes maiores)
+  const ESC_K = new THREE.Matrix4().makeScale(K, K, K);
+  for (const [nome, lista] of Object.entries(D.casa.jardim)) {
+    if (!lista.length) continue;
+    const miudo = /Tufo|Trevo|Flor/.test(nome);
+    lote('SM_' + nome, lista.length, (i, m) => {
+      const [x, z, giro, e, y = 0] = lista[i];
+      m.compose(v.set(x, y, z), q.setFromAxisAngle(eixoY, giro), esc.setScalar(e)).premultiply(ESC_K);
+    }, (i) => [lista[i][0] * K, lista[i][1] * K], miudo ? 150 : 280, !miudo);
+  }
+  const camAnt = new THREE.Vector3(1e9, 0, 0);
+  let fatorAlc = 1;                         // graficos mais leves: tudo aparece mais perto
+  P.alcance = (f) => { fatorAlc = f; filtraPerto(camAnt.clone(), true); };
+  /** mostra so as copias que estao perto da camera (troca de vez em quando, quando a camera andou) */
+  function filtraPerto(cam, forca) {
+    if (!forca && cam.distanceToSquared(camAnt) < 16) return;
+    camAnt.copy(cam);
+    for (const L of perto) {
+      const a2 = (L.alc * fatorAlc) ** 2;
+      let n = 0;
+      for (let i = 0; i < L.xs.length; i++) {
+        const dx = L.xs[i] - cam.x, dz = L.zs[i] - cam.z;
+        if (dx * dx + dz * dz > a2) continue;
+        for (let k = 0; k < L.ims.length; k++) L.ims[k].instanceMatrix.array.set(L.mats[k].subarray(i * 16, i * 16 + 16), n * 16);
+        n++;
+      }
+      for (const im of L.ims) { im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; }
+    }
+  }
+
+  // ------------------------------------------------------------ o que mexe no rio
+  /** um lote de copias que muda todo quadro (cada copia chama pose(i) para dizer onde esta) */
+  function loteVivo(nome, n, sombra = false) {
+    const pts = partes(modelo(nome));
+    const ims = pts.map((pt) => {
+      const im = new THREE.InstancedMesh(pt.geo, pt.mat, n);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.frustumCulled = false; im.castShadow = sombra; im.receiveShadow = true; im.count = 0;
+      raiz.add(im);
+      return im;
+    });
+    let n0 = 0;
+    return {
+      comeca() { n0 = 0; },
+      poe(m) { for (let k = 0; k < ims.length; k++) mb.multiplyMatrices(m, pts[k].mx).toArray(ims[k].instanceMatrix.array, n0 * 16); n0++; },
+      fecha() { for (const im of ims) { im.count = n0; im.visible = n0 > 0; im.instanceMatrix.needsUpdate = true; } },
+    };
+  }
+  const A = D.agua || { y: AGUA_Y, fluxo: [0, 1], vel: 2 };
+  const FX = A.fluxo[0], FZ = A.fluxo[1];
+  // vitorias-regias, ninfeias, boias e barris: balancam na agua, presos onde estao
+  const boiando = Object.entries(D.flutuantes || {}).map(([nome, lista]) => ({ nome, lista, lote: loteVivo(nome, lista.length, /Boia|Barril/.test(nome)) }));
+  // folhas descendo o rio com a correnteza
+  const F = D.folhas;
+  const folhas = [];
+  if (F) {
+    let sem = 1234567;
+    const rnd = () => { sem = (sem * 16807) % 2147483647; return sem / 2147483647; };
+    for (let i = 0; i < F.quantas; i++) {
+      folhas.push({ x: F.x0 + rnd() * (F.x1 - F.x0), z: F.z0 + rnd() * (F.z1 - F.z0), giro: rnd() * 6.28, w: (rnd() - 0.5) * 0.5,
+        vel: 0.6 + rnd() * 0.7, esc: 0.8 + rnd() * 0.8, fase: rnd() * 6.28, tipo: rnd() < 0.6 ? 0 : 1 });
+    }
+  }
+  const loteFolhas = [loteVivo('SM_Folha_Boiando', folhas.length), loteVivo('SM_Folha_Boiando_B', folhas.length)];
+  // cardumes nadando em roda
+  const peixes = (D.peixes || []).map(([tipo, cx, cz, raio, y, vel, n], j) => ({ tipo, cx, cz, raio, y, vel, n, j }));
+  const lotePeixes = [1, 2, 3].map((t) => loteVivo('SM_Peixe_' + t, peixes.filter((c) => c.tipo === t).reduce((s, c) => s + c.n, 0)));
+
+  const pos = new THREE.Vector3(), escV = new THREE.Vector3();
+  let tRio = 0;
+  function animaRio(dt, cam) {
+    tRio += dt;
+    const t = tRio, cx = cam.x, cz = cam.z;
+    for (const b of boiando) {
+      b.lote.comeca();
+      const grande = /Boia|Barril/.test(b.nome);
+      for (const [x, z, giro, e, fase] of b.lista) {
+        if ((x - cx) ** 2 + (z - cz) ** 2 > 230 * 230) continue;
+        const sobe = Math.sin(t * (grande ? 1.3 : 0.9) + fase) * (grande ? 0.09 : 0.025);
+        eul.set(Math.sin(t * 0.8 + fase * 1.7) * (grande ? 0.09 : 0.02), giro + Math.sin(t * 0.21 + fase) * 0.12, Math.cos(t * 0.95 + fase) * (grande ? 0.09 : 0.02), 'YXZ');
+        mx.compose(pos.set(x, AGUA_Y + (grande ? sobe : 0.02 + sobe * 0.4), z), q.setFromEuler(eul), escV.setScalar(e));
+        b.lote.poe(mx);
+      }
+      b.lote.fecha();
+    }
+    if (F) {
+      for (const l of loteFolhas) l.comeca();
+      const altura = F.z1 - F.z0;
+      for (const f of folhas) {
+        const andou = A.vel * f.vel * dt;
+        f.x += FX * andou + Math.sin(t * 0.3 + f.fase) * 0.06 * dt;
+        f.z += FZ * andou;
+        f.giro += f.w * dt;
+        if (f.z > F.z1) f.z -= altura;
+        if (f.z < F.z0) f.z += altura;
+        if ((f.x - cx) ** 2 + (f.z - cz) ** 2 > 180 * 180) continue;
+        if (terreno(f.x, f.z) > AGUA_Y - 0.05) continue;                  // encalhou na margem: some ate dar a volta
+        eul.set(Math.sin(t + f.fase) * 0.06, f.giro, Math.cos(t * 1.2 + f.fase) * 0.06, 'YXZ');
+        mx.compose(pos.set(f.x, AGUA_Y + 0.015 + Math.sin(t * 1.4 + f.fase) * 0.01, f.z), q.setFromEuler(eul), escV.setScalar(f.esc));
+        loteFolhas[f.tipo].poe(mx);
+      }
+      for (const l of loteFolhas) l.fecha();
+    }
+    for (const l of lotePeixes) l.comeca();
+    for (const c of peixes) {
+      if ((c.cx - cx) ** 2 + (c.cz - cz) ** 2 > (150 + c.raio) ** 2) continue;
+      const lote = lotePeixes[c.tipo - 1], sentido = Math.sign(c.vel) || 1;
+      for (let i = 0; i < c.n; i++) {
+        const h1 = Math.sin(c.j * 12.9898 + i * 78.233) * 43758.5453, h = h1 - Math.floor(h1);
+        const r = c.raio * (0.75 + 0.5 * h);
+        const a = (i / c.n) * 6.283 * 0.35 + h * 0.6 + t * c.vel / r;
+        const x = c.cx + r * Math.cos(a), z = c.cz + r * Math.sin(a);
+        const fundo = terreno(x, z);
+        const y = Math.max(fundo + 0.8, Math.min(AGUA_Y - 0.7, c.y + (h - 0.5) * 1.6 + Math.sin(t * 0.7 + i) * 0.35));
+        // rumo: a tangente do circulo, com o rabo abanando
+        const giro = Math.atan2(-Math.sin(a) * sentido, Math.cos(a) * sentido) + Math.sin(t * 9 + i * 1.3) * 0.08;
+        mx.compose(pos.set(x, y, z), q.setFromAxisAngle(eixoY, giro), escV.setScalar(0.75 + h * 0.5));
+        lote.poe(mx);
       }
     }
-    for (const { tipo, itens } of lotes.values()) {
-      const im = new THREE.InstancedMesh(partes(modelo(gBlocos, 'SM_Muro_' + tipo))[0].geo, matBloco, itens.length);
-      itens.forEach(([x, y, z, giro, cor], i) => {
-        im.setMatrixAt(i, mx.compose(v.set(x, y, z), q.setFromAxisAngle(eixoY, giro), esc.set(1, 1, 1)));
-        im.setColorAt(i, cores[cor]);
-      });
-      im.instanceMatrix.needsUpdate = true;
-      im.instanceColor.needsUpdate = true;
-      im.computeBoundingSphere();
-      im.castShadow = im.receiveShadow = true;
-      raiz.add(im);
-    }
+    for (const l of lotePeixes) l.fecha();
   }
 
-  for (const [nome, x, z, giro, esp] of D.acessorios) {
-    const o = modelo(gAcess, 'SM_' + nome).clone();
-    const i = acha(x, z, 0);
-    o.position.set(x, i >= 0 && Math.abs(Q.d) <= ZEB ? pecas[i].y + NIVEL : 0, z);
-    o.rotation.y = giro;
-    if (esp) o.scale.x = -1;
-    raiz.add(o);
-  }
-  // pilares de blocos que seguram a pista elevada dentro do quarto
-  for (const [nome, x, y, z, giro] of D.extras || []) {
-    const o = modelo(gPecas, 'SM_Pista_' + nome).clone();
-    o.position.set(x, y, z);
-    o.rotation.y = giro;
-    raiz.add(o);
-  }
-
-  // brinquedos soltos em cima da pista: o carro derruba
+  // ------------------------------------------------ brinquedos soltos em cima da pista: o carro derruba
   const obst = D.obstaculos.map(([nome, x, z, giro, y]) => {
-    const obj = modelo(gAcess, 'SM_' + nome).clone();
+    const obj = modelo('SM_' + nome).clone();
+    obj.position.set(0, 0, 0);
     obj.scale.setScalar(ESC_OBST);
     raiz.add(obj);
-    return { nome, obj, cfg: PROP[nome] || PROP.Cone, casa: [x, y, z, giro], x, y, z, vx: 0, vy: 0, vz: 0, w: new THREE.Vector3(), solto: false };
+    return { nome, obj, cfg: PROP[nome] || PROP.Cone, casa: [x, y, z, giro], x, y, z, vx: 0, vy: 0, vz: 0, w: new THREE.Vector3(), solto: false, agua: false };
   });
   function reiniciaObst() {
     for (const o of obst) {
       [o.x, o.y, o.z] = o.casa;
-      o.vx = o.vy = o.vz = 0; o.w.set(0, 0, 0); o.solto = false;
+      o.vx = o.vy = o.vz = 0; o.w.set(0, 0, 0); o.solto = false; o.agua = false;
       o.obj.position.set(o.x, o.y, o.z);
       o.obj.rotation.set(0, o.casa[3], 0);
     }
@@ -257,27 +397,28 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   const up = new THREE.Vector3(), alvoUp = new THREE.Vector3(), qd = new THREE.Quaternion(), qt = new THREE.Quaternion();
   /**
    * brinquedos soltos: batem no carro (caixa de meia largura HW e meio comprimento HL), voam, quicam e tombam.
+   * Os que caem do cais vao parar na agua: boiam e descem o rio devagar.
    * c = carro; yCarro = altura da parte de baixo dele; bater(forca, tipo de som) avisa cada pancada
    */
   function passoObst(dt, c, HW, HL, yCarro, bater) {
     const sn = Math.sin(c.psi), cs = Math.cos(c.psi);
     for (const o of obst) {
       const r = o.cfg.r;
-      if (yCarro < o.y + o.cfg.h && yCarro + 3 > o.y) {
+      if (!o.agua && yCarro < o.y + o.cfg.h && yCarro + 3 > o.y) {
         const dx = o.x - c.x, dz = o.z - c.z;
         if (Math.abs(dx) < 6 && Math.abs(dz) < 6) {
           const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
           let nx = lx - limita(lx, -HW, HW), nz = lz - limita(lz, -HL, HL);
-          let dist = Math.hypot(nx, nz);
+          const dist = Math.hypot(nx, nz);
           if (dist < r) {
-            let fora = r - dist;
-            if (dist < 1e-4) { nx = 0; nz = lz >= 0 ? 1 : -1; fora = r + HL - Math.abs(lz); }   // ja esta dentro do carro: sai pela frente ou por tras
+            let sai = r - dist;
+            if (dist < 1e-4) { nx = 0; nz = lz >= 0 ? 1 : -1; sai = r + HL - Math.abs(lz); }   // ja esta dentro do carro: sai pela frente ou por tras
             else { nx /= dist; nz /= dist; }
             const wx = nx * cs + nz * sn, wz = -nx * sn + nz * cs;       // normal no mundo, do carro para o brinquedo
-            o.x += wx * fora; o.z += wz * fora;
+            o.x += wx * sai; o.z += wz * sai;
             const vn = c.v * (sn * wx + cs * wz);                        // quanto o carro vem para cima dele
             if (vn > 0.25) {
-              const f = Math.min(vn, 14);
+              const f = Math.min(vn, 20);
               // sai para a frente e para o lado em que estava (senao o carro vai chutando ele pela reta inteira)
               const lado = (lx >= 0 ? 1 : -1) * (0.35 + Math.random() * 0.5) * f;
               o.vx = wx * f * 1.05 + sn * c.v * 0.25 + cs * lado;
@@ -292,16 +433,29 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
         }
       }
       if (!o.solto) continue;
+      if (o.agua) {
+        // boiando: sobe e desce, gira devagar e vai com a correnteza
+        o.x += FX * A.vel * 0.55 * dt; o.z += FZ * A.vel * 0.55 * dt;
+        o.vx *= 1 - Math.min(1, 1.2 * dt); o.vz *= 1 - Math.min(1, 1.2 * dt);
+        o.x += o.vx * dt; o.z += o.vz * dt;
+        const t = tRio + o.casa[0];
+        o.y = AGUA_Y - o.cfg.h * (1 - o.cfg.boia) + Math.sin(t * 1.6) * 0.05;
+        up.set(0, 1, 0).applyQuaternion(o.obj.quaternion);
+        qt.copy(o.obj.quaternion).premultiply(qd.setFromUnitVectors(up, alvoUp.set(Math.sin(t) * 0.12, 1, Math.cos(t * 1.3) * 0.12).normalize()));
+        o.obj.quaternion.slerp(qt, Math.min(1, 1.5 * dt));
+        o.obj.position.set(o.x, o.y, o.z);
+        if (terreno(o.x, o.z) > AGUA_Y - 0.2) { o.vx = o.vz = 0; o.x -= FX * A.vel * 0.55 * dt; o.z -= FZ * A.vel * 0.55 * dt; }   // encalhou
+        continue;
+      }
       o.vy -= 26 * dt;
       o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
-      // muro de blocos: bate e volta
+      // zebra do cais: bate e volta (se ainda estiver na altura do tabuleiro)
       const i = acha(o.x, o.z, P.foco, 4);
-      let piso = fora(o.x, o.z);
-      // so vale a pista que esta na altura dele (um cone que caiu no assoalho fica la, debaixo da pista elevada)
-      if (i >= 0 && Math.abs(Q.d) <= MURO && !pecas[i].trilho && o.y > chao(i) - 0.5) {
-        piso = chao(i);
+      let piso = fora(o.x, o.z), noCais = false;
+      if (i >= 0 && Math.abs(Q.d) <= MURO && o.y > chao(i) - 0.5) {
+        piso = chao(i); noCais = true;
         const sobra = Math.abs(Q.d) - (ZEB - r);
-        if (sobra > 0 && o.y < piso + 1.4) {
+        if (sobra > 0 && o.y < piso + 0.6) {
           const lado = Math.sign(Q.d), a = tang(i, Q.s), ca = Math.cos(a), sa = Math.sin(a);
           o.x -= lado * sobra * ca; o.z += lado * sobra * sa;
           const vl = o.vx * ca - o.vz * sa;
@@ -310,6 +464,13 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
             if (Math.abs(vl) > 2.5) bater(Math.abs(vl) * 0.5, o.cfg.som);
           }
         }
+      }
+      // caiu na agua: tchibum
+      if (!noCais && piso === AGUA_Y && o.y <= AGUA_Y) {
+        o.agua = true;
+        bater(Math.min(8, Math.abs(o.vy) * 0.6 + 2), 'agua');
+        o.vy = 0;
+        continue;
       }
       // no chao: quica, perde velocidade e se ajeita em pe ou deitado
       up.set(0, 1, 0).applyQuaternion(o.obj.quaternion);
@@ -333,75 +494,26 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   }
   P.obst = obst; P.passoObst = passoObst; P.reiniciaObst = reiniciaObst;
 
-  // ------------------------------------------------- casa, gramado e jardim (tamanho real x K)
+  // ------------------------------------------------ casa de palafitas (tamanho real x K)
   const casa = new THREE.Group();
   casa.name = 'casa';
+  casa.position.fromArray(D.casa.pos || [0, 0, 0]);
   casa.scale.setScalar(K);
   scene.add(casa);
-  for (const [nome, lista] of Object.entries(D.casa.jardim)) {
-    if (!lista.length) continue;
-    for (const pt of partes(modelo(gCasa, 'SM_' + nome))) {
-      const im = new THREE.InstancedMesh(pt.geo, pt.mat, lista.length);
-      lista.forEach(([x, z, giro, e], i) => {
-        im.setMatrixAt(i, mx.compose(v.set(x, 0, z), q.setFromAxisAngle(eixoY, giro), esc.setScalar(e)).multiply(pt.mx));
-      });
-      im.instanceMatrix.needsUpdate = true;
-      im.computeBoundingSphere();
-      im.castShadow = im.receiveShadow = true;
-      casa.add(im);
-    }
-  }
-  // cerca de madeira em volta do terreno: um modulo repetido (esticado um tiquinho para fechar certo) e os moures do portao
-  for (const [nome, lista] of [['SM_Cerca', D.casa.cerca.modulos], ['SM_Cerca_Poste', D.casa.cerca.postes]]) {
-    for (const pt of partes(modelo(gCasa, nome))) {
-      const im = new THREE.InstancedMesh(pt.geo, pt.mat, lista.length);
-      lista.forEach(([x, z, giro, estica = 1], i) => {
-        im.setMatrixAt(i, mx.compose(v.set(x, 0, z), q.setFromAxisAngle(eixoY, giro), esc.set(estica, 1, 1)).multiply(pt.mx));
-      });
-      im.instanceMatrix.needsUpdate = true;
-      im.computeBoundingSphere();
-      im.castShadow = im.receiveShadow = true;
-      casa.add(im);
-    }
-  }
-  casa.add(modelo(gCasa, 'SM_Casa'), modelo(gCasa, 'SM_Gramado'));
+  const casaM = modelo('SM_Casa');
+  casaM.position.set(0, 0, 0);
+  casa.add(casaM);
   P.casa = casa;
-  if (visual.quarto) visual.quarto(quarto, K);          // lampada, abajur e o sol entrando pela janela
 
-  // fumaca da chamine: bolas macias que sobem, crescem, entortam com o vento e somem
-  {
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = 128;
-    const g = cv.getContext('2d');
-    const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-    grad.addColorStop(0, 'rgba(255,255,255,0.95)'); grad.addColorStop(0.45, 'rgba(255,255,255,0.5)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const [bx, by, bz] = D.casa.chamine.map((n) => n * K);
-    const puffs = [];
-    const QTD = 30, F = K / 6;
-    for (let i = 0; i < QTD; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0, color: 0xf2f3f7 }));
-      sp.userData = { t: i / QTD, fase: Math.random() * 6.28, lado: (Math.random() - 0.5) * 2 };
-      scene.add(sp);
-      visual.semAO.push(sp);
-      puffs.push(sp);
-    }
-    P.atualiza = (dt) => {
-      for (const sp of puffs) {
-        const d = sp.userData;
-        d.t += dt / 11;
-        if (d.t >= 1) { d.t -= 1; d.fase = Math.random() * 6.28; d.lado = (Math.random() - 0.5) * 2; }
-        const t = d.t, sobe = t * 62 * F;
-        const vento = 34 * F * t ** 1.6;
-        sp.position.set(bx + vento * 0.9 + F * (Math.sin(d.fase + t * 7) * (1 + 5 * t) + d.lado * 6 * t),
-          by + sobe, bz - vento * 0.35 + F * Math.cos(d.fase * 1.7 + t * 5) * (1 + 4 * t));
-        sp.scale.setScalar(F * (5 + 30 * t ** 0.8));
-        sp.material.opacity = Math.min(1, t / 0.06) * (1 - t) ** 1.5 * 0.62;
-        sp.material.rotation = d.fase + t * 1.2 * d.lado;
-      }
-    };
-  }
+  // a agua do rio (superficie, cor por baixo d'agua e as causticas no fundo)
+  if (visual.agua) P.agua = visual.agua(A, MAPA);
+
+  const camPos = new THREE.Vector3();
+  P.atualiza = (dt, camera) => {
+    if (camera) camPos.copy(camera.position);
+    filtraPerto(camPos, false);
+    animaRio(dt, camPos);
+  };
+  filtraPerto(camPos.set(P.largada[0], 4, P.largada[1]), true);
   return P;
 }

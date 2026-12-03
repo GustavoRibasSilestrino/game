@@ -1,4 +1,4 @@
-// Monster Caixa — a pista oficial: um circuito de brinquedo em volta da casa.
+// Monster Caixa — a pista oficial: um circuito de cais em volta da casa de palafitas, no meio do rio.
 // (index.html?teste abre a antiga pista de teste da suspensao.)
 // O carrinho vem de assets/monster_caixa.glb (exportado do Blender com o rig da suspensao).
 // Eixos do three.js aqui: X = esquerda do carro, Y = cima, Z = frente do carro.
@@ -25,7 +25,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 600);
+const camera = new THREE.PerspectiveCamera(TESTE ? 55 : 60, 1, 0.1, 600);
 camera.position.set(0, 3.2, -8);
 
 let visual = null;     // ceu, sol, sombras e pos-processamento da pista oficial
@@ -226,6 +226,7 @@ function montaCarro(gltf) {
     else if (nome === 'Papelao_Corte') corte(o.material);
     else usaCSM(o.material);
   });
+  montaFogo();
   if (TESTE) {
     // farois de verdade (so na pista de teste, que e de noite)
     for (const s of [1, -1]) {
@@ -246,7 +247,7 @@ const pPista = TESTE ? Promise.resolve(null)
   : carregarPista({ loader, scene, visual, aviso: (n, t) => txt(`Montando a pista… ${n}/${t}`) });
 Promise.all([pCarro, pPista]).then(([gltf, p]) => {
   montaCarro(gltf);
-  if (p) { pista = p; altura = p.altura; }
+  if (p) { pista = p; altura = p.altura; p.alcance(ALCANCE_Q[visual.nivel] || 1); }
   carro.pronto = true;
   reiniciar();
   $('carregando').classList.add('some');
@@ -288,6 +289,7 @@ function reiniciar() {
   const [x, z, psi] = pista ? pista.largada : [0, 0, 0];
   Object.assign(carro, { x, z, psi, v: 0, delta: 0, giro: 0, zc: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0, aLongS: 0, aLatS: 0,
     pi: 0, sAnt: 0, noAr: 0, raspando: 0, pouso: 0, loop: null, par: null, aLat: 0 });
+  Object.assign(turbo, { carga: 1, ativo: false, vazio: false, forca: 0 });
   if (pista) {
     carro.pi = pista.foco = Math.max(0, pista.acha(x, z, 0));
     carro.sAnt = pista.Q.s;
@@ -307,12 +309,14 @@ const teclas = new Set();
 const cam = { modo: 0, incl: 0.33, dist: TESTE ? 8.5 : 5.4 };       // a camera so muda na tecla C
 const MODOS = ['perseguição', 'de perto (suspensão)', 'de cima'];
 let qualAuto = !TESTE && !QS.get('q') && !localStorage.getItem('monster-graficos');
+const ALCANCE_Q = { ultra: 1, alto: 0.8, leve: 0.6 };      // ate onde aparecem corais, plantas e arvores em cada nivel
 function rotulo() {
   $('cam-nome').textContent = 'Câmera: ' + MODOS[cam.modo] + (visual ? ' · Gráficos: ' + visual.nivel : '');
 }
 function qualidade(q, manual) {
   if (!visual || !NIVEIS.includes(q)) return;
   visual.qualidade(q);
+  if (pista) pista.alcance(ALCANCE_Q[q]);
   if (manual) { qualAuto = false; localStorage.setItem('monster-graficos', q); }
   rotulo();
 }
@@ -341,12 +345,15 @@ for (const b of document.querySelectorAll('#toque button')) {
 const tem = (...ks) => ks.some((k) => teclas.has(k));
 
 // --------------------------------------------------------------------- fisica
-const VMAX = 12, VRE = 5, ACEL = 7, FREIO = 14, ARRASTO = 1.0;
-const ESTERCO = THREE.MathUtils.degToRad(TESTE ? 21 : 17), V_ESTERCO = TESTE ? 9 : 5.5;   // o volante fecha com a velocidade
+const VMAX = TESTE ? 12 : 22, VRE = TESTE ? 5 : 7, ACEL = TESTE ? 7 : 12, FREIO = TESTE ? 14 : 24, ARRASTO = 1.0;
+const ESTERCO = THREE.MathUtils.degToRad(TESTE ? 21 : 17), V_ESTERCO = TESTE ? 9 : 6;   // o volante fecha com a velocidade
+// turbo (segurando Shift): mais forca e um teto mais alto enquanto a carga dura; solta e ela volta a encher devagar
+const TURBO = { VMAX: TESTE ? 18 : 33, ACEL: 15, GASTA: 0.34, ENCHE: 0.12, MIN: 0.15 };
+const turbo = { carga: 1, ativo: false, vazio: false, forca: 0 };
 const K = 26, AMORT_C = 1.1, AMORT_R = 4.6,   // mola macia; amortecedor frouxo na batida e firme na volta
    I_TH = 0.75, I_PH = 0.30, XS = 0.60, BATENTE = 0.10, CURSO = -0.14;
 const DESLOC = [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4];
-const GRAV = 24;            // queda das rodas no ar (pulo da rampa)
+const GRAV = TESTE ? 24 : 30;   // queda das rodas no ar (no alto das subidas, em alta, o carrinho chega a voar)
 const GRAV_LOOP = 4;        // o quanto a subida do loop segura o carro
 const GRAV_PAR = 5;         // e o quanto a parede segura (a pista de brinquedo "gruda" o carrinho)
 const MEIA_PAR = 2.84;      // ate onde o meio do carro vai de lado na pista da parede
@@ -355,14 +362,31 @@ const volta2pi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /** acelerador, freio e arrasto (igual no chao e dentro do loop) */
 function motor(dt, acel, ladeira) {
   const c = carro;
+  const teto = turbo.ativo ? TURBO.VMAX : VMAX, antes = c.v;
   if (tem('Space')) {
     const dv = FREIO * 1.3 * dt;
     c.v = Math.abs(c.v) <= dv ? 0 : c.v - Math.sign(c.v) * dv;
-  } else if (acel > 0) c.v += (c.v >= -0.1 ? ACEL : FREIO) * dt;
-  else if (acel < 0) c.v -= (c.v > 0.3 ? FREIO : ACEL * 0.7) * dt;
+  } else if (acel > 0 || turbo.ativo) {
+    // o motor puxa menos quanto mais rapido o carro ja vai; o turbo empurra por cima disso
+    if (c.v < -0.1) c.v += FREIO * dt;
+    else c.v += (ACEL * Math.max(0.25, 1 - 0.55 * c.v / VMAX) * (acel > 0 ? 1 : 0) + (turbo.ativo ? TURBO.ACEL : 0)) * dt;
+  } else if (acel < 0) c.v -= (c.v > 0.3 ? FREIO : ACEL * 0.7) * dt;
   else { c.v -= c.v * Math.min(1, ARRASTO * dt); if (Math.abs(c.v) < 0.03 && Math.abs(ladeira) < 0.02) c.v = 0; }
   if (!tem('Space')) c.v -= 6.0 * ladeira * dt;
-  c.v = Math.min(VMAX, Math.max(-VRE, c.v));
+  // acabou o turbo: a velocidade a mais vai embora aos poucos (sem tranco)
+  if (c.v > teto) c.v = antes > teto ? Math.min(c.v, Math.max(teto, antes - ((antes - teto) * 1.4 + 1.5) * dt)) : teto;
+  c.v = Math.max(-VRE, c.v);
+}
+
+/** Shift segurado liga o turbo (se houver carga); soltar desliga. Gastou tudo: so volta depois de soltar e encher um pouco. */
+function passoTurbo(dt, acel) {
+  const c = carro;
+  const quer = tem('ShiftLeft', 'ShiftRight') && !tem('Space') && acel >= 0 && c.v > -0.5;
+  if (!tem('ShiftLeft', 'ShiftRight')) turbo.vazio = false;
+  if (turbo.ativo && (!quer || turbo.carga <= 0)) { turbo.ativo = false; if (turbo.carga <= 0) turbo.vazio = true; }
+  else if (!turbo.ativo && quer && !turbo.vazio && turbo.carga >= TURBO.MIN) turbo.ativo = true;
+  turbo.carga = turbo.ativo ? Math.max(0, turbo.carga - TURBO.GASTA * dt) : Math.min(1, turbo.carga + TURBO.ENCHE * dt);
+  turbo.forca += ((turbo.ativo ? 1 : 0) - turbo.forca) * Math.min(1, (turbo.ativo ? 8 : 3) * dt);
 }
 
 function passo(dt) {
@@ -611,7 +635,8 @@ function posicionarCamera(k) {
   const c = carro, e = TESTE ? 1 : 0.6;
   const base = c.loop || c.par ? loopPos.y : c.zc * EC;
   alvoCam.set(c.x, base + 1.35 * e, c.z);
-  let ang = c.psi + Math.PI, incl = cam.incl, dist = cam.dist;
+  // em alta (e no turbo) a camera fica um pouco mais para tras
+  let ang = c.psi + Math.PI, incl = cam.incl, dist = cam.dist * (TESTE ? 1 : 1 + 0.14 * Math.min(1, Math.abs(c.v) / VMAX) + 0.1 * turbo.forca);
   if (cam.modo === 1) { ang = c.psi + Math.PI * 0.62; incl = 0.12; dist = cam.dist * 0.7; alvoCam.y = base + 0.9 * e; }
   if (cam.modo === 2) { incl = 1.32; dist = cam.dist * 1.9; }
   if (c.loop && cam.modo !== 2) {                 // no loop a camera vai para o lado de fora, para o arco nao tapar o carro
@@ -643,6 +668,76 @@ function posicionarCamera(k) {
   }
 }
 
+/** a lente abre com a velocidade e mais ainda no turbo (sensacao de velocidade) */
+let fovCSM = camera.fov;
+function lente(dt) {
+  if (TESTE) return;
+  const alvo = 60 + 8 * Math.min(1, Math.abs(carro.v) / TURBO.VMAX) + 8 * turbo.forca;
+  const novo = camera.fov + (alvo - camera.fov) * Math.min(1, 3 * dt);
+  if (Math.abs(novo - camera.fov) < 0.01) return;
+  camera.fov = novo;
+  camera.updateProjectionMatrix();
+  if (visual && Math.abs(camera.fov - fovCSM) > 0.75) { visual.csm.updateFrustums(); fovCSM = camera.fov; }
+}
+
+/** labareda azul e laranja saindo do escapamento enquanto o turbo esta ligado */
+let fogo = null;
+function montaFogo() {
+  const esc = BODY.getObjectByName('Escapamento');
+  if (!esc) return;
+  ROOT.updateMatrixWorld(true);
+  const caixa = new THREE.Box3().setFromObject(esc).applyMatrix4(BODY.matrixWorld.clone().invert());
+  const tam = caixa.getSize(new THREE.Vector3()), meio = caixa.getCenter(new THREE.Vector3());
+  const empe = tam.y > tam.z * 1.3;                     // cano para cima (de caminhao) ou para tras
+  const r = limita(Math.min(tam.x, empe ? tam.z : tam.y) * 1.4, 0.11, 0.22);    // a labareda abre bem mais que o cano
+  fogo = new THREE.Group();
+  fogo.position.set(meio.x, empe ? caixa.max.y : meio.y, empe ? meio.z : caixa.min.z);
+  if (!empe) fogo.rotation.x = -Math.PI / 2;            // o cone nasce apontando para cima: deita para tras
+  const camada = (raio, comp, cor) => {
+    // o cone do three.js tem a ponta em +y: sobe meio comprimento e a base fica no cano, com a ponta para fora
+    const geo = new THREE.ConeGeometry(raio, comp, 14, 1, true).translate(0, comp / 2, 0);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(...cor), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending,
+      depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false,
+    }));
+    m.castShadow = false;
+    fogo.add(m);
+    return m;
+  };
+  camada(r * 1.25, r * 13, [3.2, 1.3, 0.35]);           // laranja por fora
+  camada(r * 0.7, r * 8, [1.4, 2.6, 5.5]);              // azul quente no miolo
+  fogo.visible = false;
+  BODY.add(fogo);
+  // clarao na boca do cano (da camera de tras a labareda vem de frente: e o clarao que aparece)
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.22, 'rgba(150,210,255,0.95)');
+  gr.addColorStop(0.5, 'rgba(255,150,50,0.5)'); gr.addColorStop(1, 'rgba(255,90,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  clarao = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+  clarao.material.color.setRGB(2.2, 2.2, 2.2);
+  clarao.position.copy(fogo.position).add(new THREE.Vector3(0, empe ? r * 2 : 0, empe ? 0 : -r * 2));
+  clarao.userData.r = r;
+  clarao.visible = false;
+  BODY.add(clarao);
+  if (visual) visual.semAO.push(fogo, clarao);
+}
+let clarao = null;
+function chama() {
+  if (!fogo) return;
+  const f = turbo.forca;
+  fogo.visible = clarao.visible = f > 0.03;
+  if (!fogo.visible) return;
+  const tremor = 0.75 + Math.random() * 0.5;
+  fogo.scale.set(0.8 + 0.3 * f, f * tremor, 0.8 + 0.3 * f);
+  fogo.children[1].scale.y = 0.8 + Math.random() * 0.35;
+  clarao.scale.setScalar(clarao.userData.r * (7 + 3 * Math.random()) * f);
+}
+
 // ----------------------------------------------------------------------- laco
 function ajustar() {
   const w = innerWidth, h = innerHeight;
@@ -662,6 +757,7 @@ function avanca(dt) {
   const c = carro;
   if (!c.pronto) return;
   tJogo += dt;
+  passoTurbo(dt, (tem('KeyW', 'ArrowUp') ? 1 : 0) - (tem('KeyS', 'ArrowDown') ? 1 : 0));
   const n = Math.max(1, Math.ceil(dt / (1 / 240)));
   for (let i = 0; i < n; i++) {
     passo(dt / n);
@@ -674,11 +770,17 @@ function avanca(dt) {
     }
   }
   aplicar();
-  posicionarCamera(1 - Math.exp(-6 * dt));
-  if (pista) pista.atualiza(dt);
+  posicionarCamera(1 - Math.exp(-(6 + 0.4 * Math.abs(c.v)) * dt));     // em alta ela segue mais justo (senao fica para tras)
+  lente(dt);
+  chama(dt);
+  if (pista) pista.atualiza(dt, camera);
   if (visual && visual.ambiente) visual.ambiente(dt);
   // painel
   $('vel').textContent = Math.round(Math.abs(c.v) * 3.6 / EC);      // na escala do carrinho
+  $('turbo').style.width = (turbo.carga * 100).toFixed(1) + '%';
+  const barra = $('turbo-barra');
+  barra.classList.toggle('ligado', turbo.ativo);
+  barra.classList.toggle('fraco', !turbo.ativo && (turbo.vazio || turbo.carga < TURBO.MIN));
   rodas.forEach((r, i) => {
     const el = $('s-' + r.k), comp = c.comp[i];
     const px = Math.min(30, Math.abs(comp) * 230);
@@ -702,7 +804,7 @@ function avanca(dt) {
     else if (acel * c.v < 0 && Math.abs(c.v) > 1.5) freio = 0.6;
     freio = Math.max(freio, Math.min(0.8, (Math.abs(c.aLat) - 8.5) / 5));
   }
-  som.atualiza({ v: c.v, vmax: VMAX, acel, freio: Math.max(0, freio), raspa: c.raspando > 0 ? Math.min(1, Math.abs(c.v) / 7) : 0, noAr }, dt);
+  som.atualiza({ v: c.v, vmax: VMAX, acel: turbo.ativo ? 1 : acel, freio: Math.max(0, freio), raspa: c.raspando > 0 ? Math.min(1, Math.abs(c.v) / 7) : 0, noAr, turbo: turbo.forca }, dt);
   som.buzina(tem('KeyH'));
 }
 

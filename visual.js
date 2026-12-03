@@ -1,5 +1,6 @@
 // Visual da pista oficial: ceu azul fisico, sol com sombras em cascata, luz ambiente tirada do proprio ceu,
 // oclusao ambiente, traco preto de desenho, brilho, nitidez e "textura" procedural (sempre nitida, de perto ou de longe) nos materiais.
+// E o rio: a superficie da agua, a cor que a agua da ao que esta debaixo dela e as causticas no fundo.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { CSM } from 'three/addons/csm/CSM.js';
@@ -97,10 +98,140 @@ const RECEITAS = [
   [/^MAT_Casa_Pedra/, { esc: 1.3, cor: 0.20, rug: 0.16, relevo: 0.08 }],
   [/^MAT_Casa_(Madeira|Forro|Garagem)/, { esc: [2.4, 0.22, 2.4], cor: 0.20, rug: 0.16, relevo: 0.03 }],
   [/^MAT_Madeira/, { esc: [9.0, 1.1, 9.0], cor: 0.20, rug: 0.16, relevo: 0.008 }],
+  [/^MAT_Cais_Madeira/, { esc: [2.6, 1.3, 2.6], cor: 0.22, rug: 0.14, relevo: 0.012 }],
+  [/^MAT_Rio_(Leito|Areia)/, { esc: 0.7, cor: 0.26, rug: 0.08, relevo: 0.07 }],
+  [/^MAT_Rio_(Pedra|Musgo)/, { esc: 1.6, cor: 0.24, rug: 0.12, relevo: 0.06 }],
+  [/^MAT_Coral/, { esc: 4.0, cor: 0.16, rug: 0.10, relevo: 0.025 }],
+  [/^MAT_Alga/, { esc: 3.0, cor: 0.18, rug: 0.08 }],
   [/^MAT_Casa_(Folha|Grama)/, { esc: 0.9, cor: 0.20, rug: 0.10 }],
   [/^MAT_Casa_(Vaso|Tapete)/, { esc: 2.0, cor: 0.12, rug: 0.10, relevo: 0.03 }],
   [/^MAT_Tecido/, { esc: 22.0, cor: 0.08, rug: 0.08, relevo: 0.003 }],
 ];
+
+// -------------------------------------------------------------------- rio
+// Uniformes que todos os materiais dividem (mudar o valor aqui muda em todos de uma vez).
+const AG = {
+  uAgT: { value: 0 }, uAgY: { value: 0 }, uAgLiga: { value: 0 },
+  uAgFluxo: { value: new THREE.Vector2(0, 1) }, uAgVel: { value: 2 },
+  uAgAbs: { value: new THREE.Vector3(0.060, 0.024, 0.019) },       // o quanto a agua come de vermelho, verde e azul por unidade
+  uAgCor: { value: new THREE.Color().setRGB(0.020, 0.150, 0.165) }, // a cor da propria agua (a luz espalhada nela)
+  uAgSol: { value: new THREE.Color().setRGB(1.0, 0.95, 0.80) },
+};
+const GLSL_CAUSTICA = `
+uniform float uAgT; uniform float uAgY; uniform float uAgLiga; uniform vec2 uAgFluxo; uniform float uAgVel;
+uniform vec3 uAgAbs; uniform vec3 uAgCor; uniform vec3 uAgSol;
+// rede de luz que as ondinhas fazem no fundo (iteracao "tileable water caustic"; repete a cada 1 unidade de p)
+float agCaustica(vec2 p, float t){
+  vec2 q = mod(p * 6.2831853, 6.2831853) - 250.0;
+  vec2 i = q; float c = 1.0;
+  for (int n = 0; n < 4; n++) {
+    float tt = t * (1.0 - (3.5 / float(n + 1)));
+    i = q + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+    c += 1.0 / length(vec2(q.x / (sin(i.x + tt) / 0.005), q.y / (cos(i.y + tt) / 0.005)));
+  }
+  c /= 4.0;
+  c = 1.17 - pow(c, 1.4);
+  return pow(abs(c), 8.0);
+}
+`;
+
+/** tudo o que fica debaixo d'agua: a cor some com a distancia percorrida na agua e o fundo ganha as causticas */
+function submerso(mat) {
+  if (!mat.isMeshStandardMaterial) return;
+  injeta(mat, 'submerso', (sh) => {
+    Object.assign(sh.uniforms, AG);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vAgW;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 agP = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          agP = instanceMatrix * agP;
+        #endif
+        vAgW = (modelMatrix * agP).xyz;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vAgW;\n' + GLSL_CAUSTICA)
+      .replace('#include <opaque_fragment>', `
+        if (uAgLiga > 0.5 && vAgW.y < uAgY) {
+          float agProf = uAgY - vAgW.y;
+          vec3 agN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+          // causticas: mais fortes no raso e no que esta virado para cima; andam com a correnteza
+          vec2 agP1 = vAgW.xz * 0.085 - uAgFluxo * uAgT * uAgVel * 0.012;
+          vec2 agP2 = vAgW.xz * 0.13 + vec2(0.37, 0.71) - uAgFluxo * uAgT * uAgVel * 0.02;
+          float agSome = 1.0 - smoothstep(0.12, 0.45, length(fwidth(agP2)));
+          float agC = min(agCaustica(agP1, uAgT * 0.42), agCaustica(agP2, uAgT * 0.5 + 3.0)) * 1.6
+                    + agCaustica(agP2, uAgT * 0.5 + 3.0) * 0.35;
+          agC *= agSome * clamp(agN.y * 0.8 + 0.2, 0.0, 1.0) * exp(-agProf * 0.055) * smoothstep(0.0, 0.5, agProf);
+          outgoingLight += diffuseColor.rgb * uAgSol * agC * 5.0;
+          // a agua entre o olho e o ponto (e a que a luz do sol atravessou para chegar ate ele)
+          float agL = length(vAgW - cameraPosition);
+          float agCam = cameraPosition.y > uAgY ? agL * agProf / max(cameraPosition.y - vAgW.y, 1e-3) : agL;
+          vec3 agT = exp(-uAgAbs * (agCam + agProf * 0.7));
+          outgoingLight = outgoingLight * agT + uAgCor * (1.0 - agT);
+        }
+        #include <opaque_fragment>`);
+  });
+}
+
+/**
+ * a superficie do rio: quase transparente olhando de cima (aparece o fundo), espelho do ceu olhando de lado,
+ * ondinhas descendo com a correnteza, brilho do sol e espuma onde a agua fica rasa (beiradas e pedras)
+ */
+function aguaMaterial(mapaTex, ret) {
+  const mat = new THREE.MeshStandardMaterial({ color: 0x1a8f95, roughness: 0.035, metalness: 0, transparent: true, premultipliedAlpha: true, envMapIntensity: 1.15 });
+  mat.name = 'MAT_Agua_Rio';
+  injeta(mat, 'agua-rio', (sh) => {
+    Object.assign(sh.uniforms, AG, { uMapa: { value: mapaTex }, uRet: { value: ret } });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vAgW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAgW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vAgW; uniform sampler2D uMapa; uniform vec4 uRet;
+        ${GLSL_CAUSTICA}
+        float agH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float agN2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(agH(i), agH(i + vec2(1, 0)), u.x), mix(agH(i + vec2(0, 1)), agH(i + vec2(1, 1)), u.x), u.y); }
+        // altura das ondinhas: tres camadas, as grandes descendo com a correnteza e as miudas com o vento
+        float agOnda(vec2 p){
+          vec2 f = uAgFluxo * uAgT * uAgVel;
+          return agN2(p * 0.16 - f * 0.16) * 0.55
+               + agN2(mat2(0.8, -0.6, 0.6, 0.8) * p * 0.43 - f * 0.55 + vec2(uAgT * 0.12, 0.0)) * 0.30
+               + agN2(mat2(0.6, 0.8, -0.8, 0.6) * p * 1.25 + vec2(-uAgT * 0.55, uAgT * 0.35)) * 0.15;
+        }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          float agD = length(vAgW - cameraPosition);
+          float e = 0.06 + agD * 0.004;
+          float h0 = agOnda(vAgW.xz), hx = agOnda(vAgW.xz + vec2(e, 0.0)), hz = agOnda(vAgW.xz + vec2(0.0, e));
+          float forca = 1.05 / (1.0 + agD * 0.012);
+          vec3 nW = normalize(vec3(-(hx - h0) / e * forca, 1.0, -(hz - h0) / e * forca));
+          normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+        }`)
+      .replace('#include <opaque_fragment>', `
+        float agFres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
+        float agFundo = texture2D(uMapa, (vAgW.xz - uRet.xy) / uRet.zw).r * 24.0 - 16.0;
+        float agProf = uAgY - agFundo;
+        // espuma: beirada da margem e tudo o que encosta na superficie, com manchas que andam com a agua
+        vec2 agE = vAgW.xz * 0.9 - uAgFluxo * uAgT * uAgVel * 0.9;
+        float agEsp = (1.0 - smoothstep(0.05, 0.85, agProf)) * smoothstep(0.35, 0.75, agN2(agE) * 0.6 + agN2(agE * 2.7) * 0.4 + 0.25 * (1.0 - smoothstep(0.0, 0.4, agProf)));
+        vec3 agCorpo = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
+        vec3 agBrilho = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+        float agA = mix(0.07, 0.95, agFres) * mix(0.55, 1.0, smoothstep(0.3, 4.0, agProf));
+        // a luz que as ondinhas juntam aparece de leve na propria superficie, no raso
+        float agCa = agCaustica(vAgW.xz * 0.11 - uAgFluxo * uAgT * uAgVel * 0.015, uAgT * 0.5) * (1.0 - smoothstep(0.5, 5.0, agProf));
+        agBrilho += uAgSol * agCa * 0.05;
+        vec3 agBranco = vec3(0.85, 0.92, 0.95) * (agCorpo / max(diffuseColor.rgb, vec3(0.05)));
+        agCorpo = mix(agCorpo, agBranco, agEsp * 0.85);
+        agA = max(agA, agEsp * 0.85);
+        gl_FragColor = vec4(agCorpo * agA + agBrilho * (1.0 - agEsp * 0.7), agA);`)
+      .replace('#include <premultiplied_alpha_fragment>', '')
+      .replace('#include <fog_fragment>', `#include <fog_fragment>
+        #ifdef USE_FOG
+          gl_FragColor.a = mix(gl_FragColor.a, 1.0, fogFactor);
+        #endif`);
+  });
+  return mat;
+}
 
 // --------------------------------------------------------------------- ceu
 /** ceu azul de dia claro: degrade do horizonte ao alto, clarao e disco do sol, nuvens soltas andando com o vento */
@@ -225,7 +356,7 @@ class Contorno extends Pass {
   render(renderer, escreve, le) {
     const { scene, camera, fora } = this;
     const vis = fora.map((o) => o.visible);
-    fora.forEach((o) => { o.visible = false; });
+    fora.forEach((o) => { if (!o.userData.traco) o.visible = false; });   // (a agua entra: debaixo dela nao ha traco)
     const fundo = scene.background, mat0 = scene.overrideMaterial, sombras = renderer.shadowMap.autoUpdate;
     const alfa = renderer.getClearAlpha();
     renderer.getClearColor(this.cor0);
@@ -350,6 +481,7 @@ export function criarVisual(renderer, scene, camera) {
       usaCSM(m);
       const r = RECEITAS.find(([re]) => re.test(m.name));
       if (r) detalhe(m, r[1]);
+      submerso(m);
       if (m.emissive && m.emissiveIntensity > 0 && /Janela|Lanterna|Lampada/.test(m.name)) m.emissiveIntensity = Math.max(m.emissiveIntensity, 2.2);
       if (DENTRO.test(m.name)) m.envMapIntensity = 0.42;             // o que so existe dentro do quarto quase nao ve o ceu
     },
@@ -453,8 +585,35 @@ export function criarVisual(renderer, scene, camera) {
       camera.updateProjectionMatrix();
       csm.updateFrustums();
     },
+    /**
+     * O rio: a superficie da agua (A = agua do circuito: altura, retangulo, direcao e velocidade da correnteza)
+     * e o mapa de alturas do fundo (para a espuma das beiradas e o raso). Liga a cor e as causticas debaixo d'agua.
+     */
+    agua(A, mapa) {
+      AG.uAgY.value = A.y; AG.uAgLiga.value = 1;
+      AG.uAgFluxo.value.set(A.fluxo[0], A.fluxo[1]).normalize();
+      AG.uAgVel.value = A.vel;
+      const { nx, nz, h, C, X0, Z0 } = mapa;
+      const dados = new Uint8Array(nx * nz);
+      for (let k = 0; k < dados.length; k++) dados[k] = Math.max(0, Math.min(255, Math.round((h[k] + 16) / 24 * 255)));
+      const tex = new THREE.DataTexture(dados, nx, nz, THREE.RedFormat, THREE.UnsignedByteType);
+      tex.magFilter = tex.minFilter = THREE.LinearFilter;
+      tex.unpackAlignment = 1;          // linhas de um byte por ponto, sem enchimento
+      tex.needsUpdate = true;
+      const ret = new THREE.Vector4(X0 - C / 2, Z0 - C / 2, nx * C, nz * C);
+      const geo = new THREE.PlaneGeometry(A.x1 - A.x0, A.z1 - A.z0).rotateX(-Math.PI / 2);
+      const agua = new THREE.Mesh(geo, aguaMaterial(tex, ret));
+      agua.position.set((A.x0 + A.x1) / 2, A.y, (A.z0 + A.z1) / 2);
+      agua.receiveShadow = true;
+      agua.name = 'agua';
+      agua.userData.traco = true;     // no traco ela entra (o fundo fica macio, sem linhas, e a beira da margem ganha linha)
+      scene.add(agua);
+      semAO.push(agua);               // na oclusao nao: o fundo e os corais continuam com a sombra de contato deles
+      return agua;
+    },
     render(t) {
       ceu.material.uniforms.uT.value = t;
+      AG.uAgT.value = t % 1800;          // (numero pequeno: o ruido do shader perde precisao com tempo grande)
       if (comodo) comodo.raios.uniforms.uT.value = t;
       camera.updateMatrixWorld();
       csm.update();

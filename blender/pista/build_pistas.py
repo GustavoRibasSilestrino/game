@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Pecas de pista: reta, curva 90, curva 45, rampa, ponte e loop (giro 360).
+Pecas de pista: reta, curva 90, curva 45, rampa, ponte, ondas (lombadas em serie), ladeira (sobe e desce
+para a pista elevada) e loop (giro 360).
 
 Cada peca comeca na origem, no meio da pista, virada para +z (coords do jogo),
 e termina em SAIDA[nome] = (x, z, giro). Corte transversal (d = lado, + esquerda):
@@ -23,6 +24,11 @@ L_LOOP = 24 * P
 R_LOOP = 4.2             # raio do loop ate o asfalto
 LOOP_ZC = 8.4            # onde o loop toca o chao (meio da volta)
 LOOP_X = 1.95            # faixa de entrada (+) e de saida (-) do loop
+L_LADEIRA = 24 * P       # a ladeira anda 14,4 para a frente...
+H_LADEIRA = 5 * BH       # ...e sobe 3,6 (cinco blocos): a altura da pista elevada do jardim
+L_ONDAS = 24 * P
+H_ONDAS = 0.42           # altura de cada lombada
+N_ONDAS = 4              # quantas lombadas na peca
 
 ASF, ZEB, MURO = 3.6, 4.2, 4.8
 ESP = 0.06               # espessura do asfalto
@@ -350,6 +356,74 @@ def peca_loop(M, mt):
         M.tijolo(1, 2, mt["base"], M=T(lado * 4.5, PH, LOOP_ZC), alt=3 * BH)
 
 
+# ------------------------------------------------------------- ladeira e ondas
+def h_ladeira(s, desce=False):
+    """sobe (ou desce) H_LADEIRA em S, saindo e chegando deitada"""
+    t = min(1.0, max(0.0, s / L_LADEIRA))
+    if desce:
+        t = 1.0 - t
+    return NIVEL + H_LADEIRA * (1 - math.cos(math.pi * t)) / 2
+
+
+def h_ondas(s):
+    t = min(1.0, max(0.0, s / L_ONDAS))
+    return NIVEL + H_ONDAS * (1 - math.cos(2 * math.pi * N_ONDAS * t)) / 2
+
+
+def pilar_em(M, z, altura, cores=("Azul", "Amarelo", "Vermelho", "Verde"), fase=0, travessa=True):
+    """dois pilares de blocos 2x2 (um de cada lado) no ponto z da peca; o topo fica em y = altura"""
+    n = max(1, int(altura / BH))
+    resto = altura - n * BH
+    for lado in (1, -1):
+        y = 0.0
+        for k in range(n):
+            m = plastico(cores[(k + fase + (0 if lado > 0 else 2)) % len(cores)])
+            alt = BH + (resto if k == 0 else 0.0)
+            M.caixa((lado * 3.6 - P + FOLGA, y, z - P + FOLGA), (lado * 3.6 + P - FOLGA, y + alt, z + P - FOLGA), m, r=0.04, seg=1)
+            y += alt
+    if travessa and altura > 2.5 * BH:
+        M.caixa((-3.6 - P, altura - 2 * BH, z - 0.28), (3.6 + P, altura - 2 * BH + PH, z + 0.28), plastico("Laranja"), r=0.04, seg=1)
+
+
+def peca_ladeira(M, mt, desce=False):
+    """rampa comprida, com corrimao, que leva a pista do chao ate H_LADEIRA (ou de la para o chao)"""
+    L = L_LADEIRA
+    deck = reto(L, lambda s: h_ladeira(s, desce))
+    faixa(M, deck, FOLGA, L - FOLGA, -ASF, ASF, -ESP - 0.02, 0.0, mt["asf"], r=0.02, n=48)
+    faixa(M, deck, FOLGA, L - FOLGA, -MURO + FOLGA, MURO - FOLGA, -NIVEL, -ESP - 0.01, mt["base"], r=0.04, n=48)
+    zebras(M, deck, mt, h=0.0, alt=0.34, base_h=-NIVEL + 0.02)
+    for lado in (1, -1):               # corrimao laranja por fora da zebra
+        lo, hi = (ZEB, MURO - 0.05) if lado > 0 else (-MURO + 0.05, -ZEB)
+        faixa(M, deck, 0.3, L - 0.3, lo, hi, -NIVEL + 0.02, 0.5, mt["base"], r=0.06, n=48)
+    tracejado(M, deck, mt, h=0.0)
+    for s in (L / 2 - 2.2, L / 2, L / 2 + 2.2):
+        chevron(M, deck, s, mt["amar"], 0.0)
+    # pilares de blocos por baixo, onde ja ha altura para eles
+    for k, t in enumerate((0.42, 0.62, 0.8, 0.97)):
+        s = L * (1 - t if desce else t)
+        alt = h_ladeira(s, desce) - NIVEL - 0.02
+        if alt > 0.5:
+            pilar_em(M, s, alt, fase=k)
+
+
+def peca_ondas(M, mt):
+    """lombadas em serie: o asfalto vira uma fileira de morrinhos pintados de amarelo no alto"""
+    L = L_ONDAS
+    chao = reto(L)
+    base(M, chao, mt)
+    pinos_borda(M, chao, mt)
+    deck = reto(L, h_ondas)
+    fundo = -(H_ONDAS + 0.05)
+    faixa(M, deck, FOLGA, L - FOLGA, -ASF, ASF, -ESP - 0.02, 0.0, mt["asf"], r=0.02, n=96)
+    faixa(M, deck, FOLGA, L - FOLGA, -ZEB + 0.02, ZEB - 0.02, fundo, -ESP - 0.01, mt["base"], r=0.02, n=96)
+    zebras(M, deck, mt, h=0.0, base_h=-ESP - 0.03)
+    tracejado(M, deck, mt, h=0.0)
+    for k in range(N_ONDAS):
+        s = L * (k + 0.5) / N_ONDAS
+        for d0, d1 in ((-ASF + 0.25, -0.35), (0.35, ASF - 0.25)):
+            faixa(M, deck, s - 0.3, s + 0.3, d0, d1, -0.012, 0.008, mt["amar"], r=0.0, n=6)
+
+
 # ------------------------------------------------------------- pista na parede
 R1_PAR, R2_PAR = 4.0, 3.0      # raios da subida: embaixo (a pista deita na parede) e em cima (entra pela janela)
 L_PAREDE = R1_PAR + R2_PAR     # quanto a peca anda para a frente
@@ -418,16 +492,7 @@ def peca_parede(M, mt, y0, desce=False):
 
 def peca_pilar(M, altura, cores=("Azul", "Amarelo", "Vermelho", "Verde")):
     """dois pilares de blocos 2x2 com uma travessa: seguram a pista elevada. O topo fica em y = altura"""
-    n = max(1, int(altura / BH))
-    resto = altura - n * BH
-    for lado in (1, -1):
-        y = 0.0
-        for k in range(n):
-            m = plastico(cores[(k + (0 if lado > 0 else 2)) % len(cores)])
-            alt = BH + (resto if k == 0 else 0.0)
-            M.caixa((lado * 3.6 - P + FOLGA, y, -P + FOLGA), (lado * 3.6 + P - FOLGA, y + alt, P - FOLGA), m, r=0.04, seg=1)
-            y += alt
-    M.caixa((-3.6 - P, altura - 2 * BH, -0.28), (3.6 + P, altura - 2 * BH + PH, 0.28), plastico("Laranja"), r=0.04, seg=1)
+    pilar_em(M, 0.0, altura, cores)
 
 
 def sob_medida(nome, fn):
@@ -453,6 +518,9 @@ PECAS = {
     "Rampa": peca_rampa,
     "Ponte": peca_ponte,
     "Loop": peca_loop,
+    "Ondas": peca_ondas,
+    "Ladeira_Sobe": lambda M, mt: peca_ladeira(M, mt, False),
+    "Ladeira_Desce": lambda M, mt: peca_ladeira(M, mt, True),
 }
 
 # variacoes de cor (base, asfalto) como na folha de referencia

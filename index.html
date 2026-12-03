@@ -20,12 +20,13 @@
   <div id="carregando">
     <div class="titulo">01 — Monster Caixa</div>
     <div id="carregando-txt">Carregando o carrinho…</div>
-    <div class="dica">Pista de brinquedo colada na casa · sobe pela parede e atravessa o quarto pelas janelas</div>
+    <div class="dica">Cais em volta da casa de palafitas, no meio do rio de água cristalina · segure Shift para o turbo</div>
   </div>
 
   <div id="hud" hidden>
     <div class="painel velocidade">
       <span id="vel">0</span><small>km/h</small>
+      <div class="turbo" id="turbo-barra" title="Carga do turbo (segure Shift)"><i id="turbo"></i><b>TURBO</b></div>
     </div>
     <div class="painel susp" title="Compressão de cada mola">
       <div class="rotulo">Suspensão</div>
@@ -38,7 +39,7 @@
     </div>
     <div class="painel ajuda">
       <b>W / S</b> acelera · freia e ré<br>
-      <b>A / D</b> vira<br>
+      <b>A / D</b> vira · <b>Shift</b> turbo (segure)<br>
       <b>Espaço</b> freio de mão · <b>H</b> buzina<br>
       <b>C</b> troca a câmera · <b>R</b> recomeça<br>
       <b>M</b> música · <b>G</b> gráficos<br>
@@ -55,6 +56,7 @@
     </div>
     <div class="lado dir">
       <button data-k="KeyH" class="buzina">📣</button>
+      <button data-k="ShiftLeft" class="turbo-btn">⚡</button>
       <button data-k="KeyS">▼</button>
       <button data-k="KeyW">▲</button>
     </div>

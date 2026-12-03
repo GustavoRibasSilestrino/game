@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Circuito oficial: uma pista de BRINQUEDO colada nas paredes da casa. Ela da a volta na casa inteira,
-sobe em pe pela parede esquerda, entra pela janela do quarto, atravessa o quarto la no alto, sai pela
-janela da frente e desce pela parede de novo.
+Circuito oficial: uma pista de BRINQUEDO em volta da cabana. Ela passa em frente a porta, se enrosca pelo
+jardim (grampos, chicanes, saltos, lombadas e dois viadutos), da a volta por tras da casa, sobe em pe pela
+parede dos fundos, entra pela janela do quarto, atravessa o quarto la no alto, sai pela janela do lado e
+desce pela parede de novo. Nao ha mais loopings.
 
 A casa e o jardim estao em tamanho real (metros). A pista, os blocos, os acessorios e os carrinhos sao
 brinquedos: ESCALA vezes menores. O arquivo do circuito fica nas "unidades de pista" e a casa entra no
@@ -17,7 +18,7 @@ Daqui saem duas coisas a partir do MESMO tracado:
   - assets/pista/circuito.json, que o jogo le para montar a pista e fazer a fisica.
 
 Coords do jogo: x = esquerda de quem anda para +z, y = cima. giro = rotation.y do three.js.
-O carro anda com a casa sempre a esquerda.
+A cabana fica de frente para +x (a porta, o deque e o portao da cerca).
 """
 import json
 import math
@@ -36,51 +37,74 @@ FACE = 0.2                           # do trecho em pe ate a parede que ele sobe
 ALTURA_MURO = 2                      # fiadas de blocos
 LOTE = (-0.25, 1.4, 16.25, 12.4, 2.0)    # o gramado: centro x, centro z, meia largura, meio comprimento, raio da quina (metros)
 CERCA_REC = 0.9                      # a cerca fica recuada da beira do gramado
-PORTAO = (-0.9, 0.95)                # meio e meia largura do portao, na frente
+PORTAO = (bc.ZC, 0.95)               # meio (em z) e meia largura do portao, na cerca da frente (lado +x)
 LARGADA_S = 3.0                      # onde o carro nasce, dentro da peca da largada
-LINHA_S = 0.6                        # a linha de chegada (e o portico), dentro da peca da linha: em frente a porta
+LINHA_S = 4.8                        # a linha de chegada (e o portico), dentro da peca da linha: em frente a porta
+Y_VIADUTO = bp.H_LADEIRA             # altura da pista elevada do jardim (a que as ladeiras alcancam)
+FOLGA_PISTA = 2 * bp.MURO + 0.6      # o minimo entre o meio de dois trechos vizinhos
 Y_ALTO = round(bc.PEITORIL * ESCALA + 0.48, 3)     # altura da pista elevada (a que passa pelas janelas)
 PISO = bc.QY0 * ESCALA               # o chao do quarto, em unidades de pista
 CORES_MURO = ["Vermelho", "Laranja", "Amarelo", "Verde", "Azul", "Azul_Claro", "Roxo", "Rosa", "Branco"]
 CICLO_RETAS = [None, "Azul", None, "Verde", None, "Amarelo", None, "Roxo"]      # de duas em duas
-FIXO = {"R": bp.L_RETA, "Rampa": bp.L_RAMPA, "Ponte": bp.L_PONTE, "Loop": bp.L_LOOP, "Sobe": bp.L_PAREDE, "Desce": bp.L_PAREDE}
+FIXO = {"R": bp.L_RETA, "Rampa": bp.L_RAMPA, "Ponte": bp.L_PONTE, "Ondas": bp.L_ONDAS, "Lad+": bp.L_LADEIRA, "Lad-": bp.L_LADEIRA,
+        "Sobe": bp.L_PAREDE, "Desce": bp.L_PAREDE}
 
 
 def vertices():
     """as quinas do meio da pista (unidades de pista), na ordem da volta"""
     K = ESCALA
-    xe, xd = (bc.CX0 - AF) * K, (bc.GX1 + AF) * K            # lado esquerdo e lado direito (garagem)
-    zt, zg = (-bc.CZ - AF) * K, (bc.GZ0 - AF) * K            # fundos do corpo e fundos da garagem
-    jf, jl = bc.JAN_FRENTE[0] * K, bc.JAN_LADO[0] * K        # janelas: x da da frente, z da do lado
-    x_sobe = (bc.CX0 - FACE) * K - bp.R1_PAR                 # onde a subida comeca, na parede esquerda
-    x0 = x_sobe - bp.L_RETA - bp.RC                          # a pista abre para fora, vira e pega uma reta de embalo
-    z_desce = (bc.CZ + FACE) * K - bp.R2_PAR                 # onde a descida comeca, ja dentro da janela da frente
-    zf = z_desce + bp.L_PAREDE + 2.4 + bp.RC                 # a reta da frente (livra os degraus da porta)
-    xq = 4.5 * K                                             # onde a pista desvia da quina do corpo, nos fundos
+    jf, jl = bc.JAN_FRENTE[0] * K, bc.JAN_LADO[0] * K        # janelas: x da do lado (+z), z da dos fundos (-x)
+    x_sobe = (bc.CX0 - FACE) * K - bp.R1_PAR                 # onde a subida comeca, na parede dos fundos
+    xs = x_sobe - 2 * bp.L_RETA - bp.RC                      # duas retas de embalo antes de subir
+    z_desce = (bc.CZ + FACE) * K - bp.R2_PAR                 # onde a descida comeca, ja dentro da janela do lado
+    zn = z_desce + bp.L_PAREDE + 1.2 + bp.RC                 # a faixa que passa ao lado da casa (por baixo das toras do "A")
+    xr = 6.0                                                 # a reta da largada, em frente a porta
+    zt = -44.0                                               # a faixa de tras da casa
     return [
-        (jf, zf),                          # 0  saiu da janela da frente: vira para a reta da largada
-        (xd, zf),                          # 1  canto da frente com o lado da garagem
-        (xd, zg),                          # 2  canto dos fundos da garagem
-        (xq, zg), (xq - (zg - zt), zt),    # 3, 4  desvio de 45 graus: os fundos do corpo sao mais para tras
-        (xe, zt),                          # 5  canto dos fundos com o lado esquerdo
-        (xe, -3.4 * K), (x0, -3.4 * K + (xe - x0)),      # 6, 7  abre para fora, para chegar de frente na parede
-        (x0, jl),                          # 8  vira para a parede esquerda: embalo e subida ate a janela
-        (jf, jl),                          # 9  dentro do quarto, la no alto: vira para a janela da frente
+        (jf, zn),                          # 0  desceu da janela: vira para a frente da casa
+        (xr, zn),                          # 1  entra na reta da largada (passa em frente a porta)
+        (xr, -46.0), (25.2, -46.0),        # 2, 3  grampo no fim da reta
+        (25.2, 40.0), (45.2, 60.0),        # 4, 5  reta do salto e chicane
+        (45.2, 100.0), (78.8, 100.0),      # 6, 7  viaduto: sobe, duas curvas la em cima e desce
+        (78.8, 50.0), (60.8, 32.0),        # 8, 9  esses...
+        (60.8, 5.0), (78.8, -13.0),        # 10, 11  ...para um lado e para o outro
+        (78.8, -60.0), (98.0, -60.0),      # 12, 13  segundo grampo
+        (98.0, 20.0), (118.0, 40.0),       # 14, 15  ponte e chicane
+        (118.0, 110.0), (160.0, 110.0),    # 16, 17  canto do jardim
+        (160.0, 40.0), (140.0, 20.0),      # 18, 19  lombadas e chicane
+        (140.0, -86.0),                    # 20  reta do segundo salto; vira para o fundo do terreno
+        (18.0, -86.0), (-24.0, zt),        # 21, 22  retao e desvio para tras da casa
+        (-165.0, zt),                      # 23  viaduto atras da casa; canto do terreno
+        (-165.0, 50.0), (xs, 50.0),        # 24, 25  gancho: volta para descer de frente para a parede
+        (xs, jl),                          # 26  vira para a parede dos fundos: embalo e subida ate a janela
+        (jf, jl),                          # 27  dentro do quarto, la no alto: vira para a janela do lado
     ]
 
 
 # o que vai em cada trecho reto ("~" = retas ate encher; um numero = reta desse comprimento)
 RECEITA = [
-    ["R", "R", "R", "R", "largada", "R", "R", "linha", "R", "R", "Rampa", "R", "R", "R", "Loop", "R", "R", "~", "Ponte", "~"],
-    ["~", "Rampa", "R", "R", "~", "Ponte", "~"],
-    ["~", "Loop", "R", "~"],
+    ["R", "Ondas", "~"],                                             # 0
+    ["R", "largada", "R", "R", "R", "R", "R", "linha", "R", "~"],    # 1  a reta da largada
+    [],                                                              # 2  grampo
+    ["R", "Rampa", "R", "R", "R", "R", "~"],                         # 3  salto
     ["~"],
-    ["~", "Rampa", "R", "R", "~", "Ponte", "~", "Rampa", "R", "R", "~"],
+    ["~", "Lad+"],                                                   # 5  sobe para o viaduto
+    ["R", "R"],                                                      # 6  la em cima
+    ["Lad-", "~"],                                                   # 7  desce
+    ["~"], ["~"], ["~"], ["~"],                                      # 8 a 11  esses
+    [],                                                              # 12  grampo
+    ["R", "R", "Ponte", "R", "R", "~"],                              # 13
+    ["~"], ["~"], ["~"],
+    ["R", "Ondas", "R", "~"],                                        # 17  lombadas
     ["~"],
+    ["R", "R", "Rampa", "R", "R", "R", "R", "R", "~"],               # 19  segundo salto
+    ["~", "Ponte", "~"],                                             # 20  retao do fundo
     ["~"],
-    ["~"],
-    ["R", "Sobe", "~"],
-    ["~", "Desce", 2.4],
+    ["~", "Lad+", "R", "R", "Lad-", "~"],                            # 22  viaduto atras da casa
+    ["R", "R", "Ondas", "~"],                                        # 23
+    ["~"], ["~"],
+    ["R", "R", "Sobe", "~"],                                         # 26  embalo, parede e quarto
+    ["~", "Desce", 1.2],                                             # 27  quarto, parede e chao
 ]
 PISTA = []                # preenchida por tracado(): uma entrada por peca
 MARCAS = {}               # "linha" e "largada": indice da peca
@@ -145,12 +169,12 @@ def tracado():
     pose = (ini[0], ini[1], rumo[0])
     estado = dict(y=0.0, retas=0)
 
-    def poe(tipo, comp, ang=0.0, esp=False, modelo=None, cor=None):
+    def poe(tipo, comp, ang=0.0, esp=False, modelo=None, cor=None, dy=0.0):
         nonlocal pose
         y = estado["y"]
-        if tipo == "Desce":
+        if tipo in ("Desce", "Ladeira"):          # estas pecas sao modeladas a partir do chao
             y = 0.0
-        PISTA.append(dict(tipo=tipo, cor=cor, esp=esp, comp=comp, ang=ang, y=y, modelo=modelo or tipo,
+        PISTA.append(dict(tipo=tipo, cor=cor, esp=esp, comp=comp, ang=ang, y=y, dy=dy, modelo=modelo or tipo,
                           x=pose[0], z=pose[1], giro=pose[2]))
         if ang > 0:
             ex, ez, da = bp.RC * (1 - math.cos(ang)), bp.RC * math.sin(ang), ang
@@ -176,7 +200,13 @@ def tracado():
                 poe("Reta", bp.L_RETA, modelo="Reta" + ("_" + cor if cor else ""), cor=cor)
             elif isinstance(t, float):
                 poe("Reta", t, modelo="Reta_L%04d" % round(t * 100))
+            elif t in ("Lad+", "Lad-"):
+                sobe = t == "Lad+"
+                assert estado["y"] == (0.0 if sobe else Y_VIADUTO), "ladeira fora de lugar no trecho %d" % k
+                poe("Ladeira", FIXO[t], modelo="Ladeira_Sobe" if sobe else "Ladeira_Desce", dy=Y_VIADUTO if sobe else -Y_VIADUTO)
+                estado["y"] = Y_VIADUTO if sobe else 0.0
             else:
+                assert t in ("Sobe", "Desce") or estado["y"] == 0.0, "%s so no chao (trecho %d)" % (t, k)
                 poe(t, FIXO[t])
         a = vira[(k + 1) % n]
         graus = round(math.degrees(abs(a)))
@@ -207,11 +237,57 @@ def linha_central(passo=0.5):
 
 
 def na_casa(x, z, folga=0.3):
-    """o ponto (unidades de pista) cai dentro das paredes da casa?"""
+    """o ponto (unidades de pista) cai na cabana, no deque ou nos degraus da porta?"""
     x, z = x / ESCALA, z / ESCALA
-    if bc.CX0 - folga < x < bc.CX1 + folga and -bc.CZ - folga < z < bc.CZ + folga:
+    if bc.CX0 - folga < x < bc.CX1 + folga and bc.CZ0 - folga < z < bc.CZ + folga:
         return True
-    return bc.CX1 - folga < x < bc.GX1 + folga and bc.GZ0 - folga < z < bc.GZ1 + folga
+    if bc.CX1 - folga < x < bc.CX1 + bc.DECK_L + folga and abs(z - bc.ZC) < bc.DECK_MZ + folga:
+        return True
+    return bc.CX1 < x < bc.CX1 + bc.DECK_L + 2 * bc.DEGRAU_L + folga and abs(z - bc.ZC) < bc.DEGRAU_MZ + folga
+
+
+def no_pe(x, z, folga=0.5):
+    """o ponto (metros) cai num dos pes das toras do "A"?"""
+    return any((x - px) ** 2 + (z - pz) ** 2 < folga * folga for px, pz in bc.PES)
+
+
+def amostras(passo=1.2):
+    """pontos do meio da pista, com o indice da peca e o quanto ja se andou ate ali: [(x, z, i, u)]"""
+    pts, u0 = [], 0.0
+    for i, p in enumerate(PISTA):
+        m = max(2, int(p["comp"] / passo))
+        for k in range(m + 1):
+            x, z, _ = pose_em(i, p["comp"] * k / m, 0.0)
+            pts.append((x, z, i, u0 + p["comp"] * k / m))
+        u0 += p["comp"]
+    return pts
+
+
+def verifica():
+    """a pista nao pode encostar nela mesma, na casa, nos pes das toras nem na cerca"""
+    pts = amostras()
+    n = len(PISTA)
+    i0 = next(i for i, p in enumerate(PISTA) if p["tipo"] == "Sobe")
+    i1 = next(i for i, p in enumerate(PISTA) if p["tipo"] == "Desce")
+    x0, x1, z0, z1 = [v * ESCALA for v in cerca_ret()]
+    borda = bp.MURO + 5.0
+    for x, z, i, _ in pts:
+        assert x0 + borda < x < x1 - borda and z0 + borda < z < z1 - borda, "a peca %d sai do terreno: %r" % (i, (x, z))
+        assert i0 <= i <= i1 or not na_casa(x, z, (bp.MURO + 0.4) / ESCALA), "a peca %d entra na casa: %r" % (i, (x, z))
+        for px, pz in bc.PES:
+            assert math.hypot(x - px * ESCALA, z - pz * ESCALA) > bp.MURO + 0.3 * ESCALA, "a peca %d bate no pe da tora" % i
+    menor = 1e9
+    total = sum(p["comp"] for p in PISTA)
+    for a in range(len(pts)):
+        xa, za, ia, ua = pts[a]
+        for b in range(a + 1, len(pts)):
+            d = abs(ua - pts[b][3])
+            if min(d, total - d) < 2.6 * FOLGA_PISTA:        # vizinhos de fila: e o mesmo trecho
+                continue
+            dist = math.hypot(xa - pts[b][0], za - pts[b][1])
+            menor = min(menor, dist)
+            assert dist > FOLGA_PISTA, "as pecas %d e %d se encostam" % (ia, pts[b][2])
+    return round(menor, 2)
 
 
 # ----------------------------------------------------------------- muros de blocos
@@ -231,9 +307,7 @@ def pinos():
                 cat = "reta"
             for k in range(n):
                 s = p["comp"] * (k + 0.5) / n
-                livre = tipo not in ("Sobe", "Desce")        # a pista da parede tem o corrimao dela
-                if tipo == "Loop" and bp.LOOP_ZC - 3.0 < s < bp.LOOP_ZC + 3.0:
-                    livre = False            # ali ficam as sapatas do loop
+                livre = tipo not in ("Sobe", "Desce", "Ladeira")      # a pista da parede e a ladeira tem o corrimao delas
                 if tipo == "Ponte" and 3.0 < s < p["comp"] - 3.0:
                     livre = False            # a ponte nao tem faixa de pinos no vao
                 x, z, a = pose_em(i, s, d)
@@ -298,13 +372,18 @@ def muros(rng):
 
 # ----------------------------------------------------------------- acessorios (unidades de pista)
 def acessorios():
-    """[nome, x, z, giro, espelhado] -- tudo fora do caminho do carro (e fora das paredes da casa)"""
+    """[nome, x, z, giro, espelhado] -- tudo fora do caminho do carro (e fora da casa e das outras faixas)"""
     A = []
+    n = len(PISTA)
+    pts = amostras(2.4)
 
     def poe(nome, i, s, d, giro=0.0, esp=False):
         x, z, g = pose_em(i, s, d, giro)
-        if not na_casa(x, z):
-            A.append([nome, round(x, 4), round(z, 4), round(g, 4), esp])
+        if na_casa(x, z) or no_pe(x / ESCALA, z / ESCALA):
+            return
+        if any(min(abs(i - j), n - abs(i - j)) > 1 and (x - px) ** 2 + (z - pz) ** 2 < 6.4 ** 2 for px, pz, j, _ in pts):
+            return                           # cairia em cima de outra faixa da pista
+        A.append([nome, round(x, 4), round(z, 4), round(g, 4), esp])
 
     solto = lambda nome, x, z, giro=0.0: A.append([nome, round(x * ESCALA, 3), round(z * ESCALA, 3), giro, False])
     # largada: portico em frente a porta da casa e bandeiras
@@ -313,24 +392,18 @@ def acessorios():
     for s in (LINHA_S - 2.2, LINHA_S + 2.2):
         for d in (5.5, -5.5):
             poe("Bandeira", li, s, d, math.pi / 2 if d > 0 else -math.pi / 2)
-    fi = math.atan2(4.0, 4.45)
     for i, p in enumerate(PISTA):
         tipo = p["tipo"]
-        if p["y"] > 0 or tipo in ("Sobe", "Desce"):
+        if p["y"] > 0 or tipo in ("Sobe", "Desce", "Ladeira"):
             continue
         fora = 1.0 if p["esp"] else -1.0     # lado de fora da curva (d)
-        if tipo == "Loop":                   # funil de cavaletes: o loop entra pela esquerda da pista
-            for t in (0.2, 0.72):
-                poe("Cavalete", i, 0.2 + 4.0 * t, -4.55 + 4.45 * t, -fi)
-            poe("Cone", i, 4.95, -0.5)
-            poe("Cone", i, 5.75, -0.55)
         if tipo == "Curva" and p["ang"] > 1.5:
             # placa de seta antes da curva, do lado de fora (espelhada quando a curva e para a esquerda)
             poe("Placa_Direcional", i, 2.2, fora * 6.2, math.pi, not p["esp"])
-            for th in (0.5, 0.78, 1.06):
+            for th in (0.6, 0.97):
                 poe("Pneus", i, bp.RC * th, fora * 6.3, 0.4 * th)
         if tipo == "Curva" and p["ang"] < 1.5:
-            poe("Pneus", i, bp.RC * math.pi / 8, fora * 6.3, 0.3)
+            poe("Cone", i, bp.RC * math.pi / 8, fora * 5.9)
         if tipo == "Rampa":
             for d in (5.9, -5.9):
                 poe("Barreira", i, 0.9, d)
@@ -339,31 +412,36 @@ def acessorios():
             for d in (5.8, -5.8):
                 poe("Cone", i, 1.2, d)
                 poe("Cone", i, bp.L_PONTE - 1.2, d)
-    # brinquedos largados no gramado, no canto da frente: cavalete, cones e a placa de PARE
-    solto("Cavalete", -7.6, 7.7, 0.5)
-    solto("Cone", -8.1, 7.3)
-    solto("Cone", -7.0, 7.95)
-    solto("Placa_Pare", -6.5, 7.55, 2.6)
-    solto("Barreira", -8.5, 7.9, 0.9)
+        if tipo == "Ondas":
+            for d in (5.8, -5.8):
+                poe("Cone", i, 0.9, d)
+    # brinquedos largados no gramado, ao lado da casa: cavalete, cones e a placa de PARE
+    solto("Cavalete", -7.6, 7.9, 0.5)
+    solto("Cone", -8.1, 7.5)
+    solto("Cone", -7.0, 8.15)
+    solto("Placa_Pare", -6.5, 7.75, 2.6)
+    solto("Barreira", -8.6, 8.3, 0.9)
     return A
 
 
 def pilares():
-    """[modelo, x, y, z, giro] -- os pilares de blocos que seguram a pista elevada dentro do quarto"""
+    """[modelo, x, y, z, giro] -- os pilares de blocos que seguram a pista elevada: a do quarto (em cima do
+    assoalho) e os viadutos do jardim (em cima da grama)"""
     E = []
     for i, p in enumerate(PISTA):
         if p["y"] <= 0 or p["tipo"] not in ("Reta", "Curva"):
             continue
+        modelo, base = ("Pilar", PISO) if abs(p["y"] - Y_ALTO) < 1e-6 else ("Pilar_Baixo", 0.0)
         n = max(1, round(p["comp"] / 9.6))
         for k in range(n):
             x, z, g = pose_em(i, p["comp"] * (k + 0.5) / n, 0.0)
-            E.append(["Pilar", round(x, 4), round(PISO, 4), round(z, 4), round(g, 4)])
+            E.append([modelo, round(x, 4), round(base, 4), round(z, 4), round(g, 4)])
     return E
 
 
 def obstaculos():
     """[nome, x, z, giro, y] -- brinquedos soltos EM CIMA da pista, que o carro derruba ao bater.
-    Ficam nas duplas de retas lisas (nunca no pouso de uma rampa nem na entrada de um loop)."""
+    Ficam nas duplas de retas lisas (nunca no pouso de um salto nem na entrada de uma subida)."""
     O = []
     n = len(PISTA)
 
@@ -373,14 +451,19 @@ def obstaculos():
 
     lisa = lambda i: PISTA[i % n]["tipo"] == "Reta" and PISTA[i % n]["cor"] is None and abs(PISTA[i % n]["comp"] - bp.L_RETA) < 1e-6
     perto = {MARCAS["linha"], MARCAS["largada"]}
-    k = 0
+    k = vez = 0
     for i in range(n):
         if not (lisa(i) and lisa(i + 1)) or lisa(i - 1):
             continue
-        if PISTA[i - 1]["tipo"] in ("Rampa", "Desce", "Sobe") or PISTA[(i + 2) % n]["tipo"] in ("Loop", "Sobe", "Desce"):
+        if any(PISTA[i - q]["tipo"] in ("Rampa", "Ponte", "Ondas", "Desce", "Sobe", "Ladeira") for q in (1, 2)):
+            continue
+        if PISTA[(i + 2) % n]["tipo"] in ("Sobe", "Desce", "Ladeira"):
             continue
         j = (i + 1) % n
         if i in perto or j in perto:
+            continue
+        vez += 1
+        if vez % 2:                          # uma dupla sim, uma nao: a pista ficou rapida demais para tanto brinquedo
             continue
         if k % 3 == 0:                       # ziguezague de cones
             for q, s, d in ((i, 1.8, 2.0), (i, 5.4, -2.0), (j, 1.8, 2.0), (j, 5.4, -2.0)):
@@ -404,14 +487,15 @@ def cerca_ret():
 
 
 def livre_no_gramado(x, z, linha, folga):
-    """o ponto esta no gramado? (longe da pista, fora da casa e do caminho, dentro da cerca)"""
-    if na_casa(x * ESCALA, z * ESCALA, 0.35):
+    """o ponto esta no gramado? (longe da pista, fora da casa, dos pes das toras e do caminho, dentro da cerca)"""
+    if na_casa(x * ESCALA, z * ESCALA, 0.35) or no_pe(x, z, 0.6):
         return False
-    if -2.2 < x < 0.4 and bc.CZ < z < 13.6:                 # o caminho de lajes
-        return False
-    if (x - 0.9) ** 2 + (z - 10.8) ** 2 < 0.7 ** 2:         # a caixa de correio
-        return False
+    gz = PORTAO[0]
     x0, x1, z0, z1 = cerca_ret()
+    if x > x1 - 3.4 and abs(z - gz) < 1.1:                   # o caminho de lajes, do portao para dentro
+        return False
+    if (x - bc.CORREIO[0]) ** 2 + (z - bc.CORREIO[1]) ** 2 < 0.7 ** 2:         # a caixa de correio
+        return False
     if not (x0 + 0.35 < x < x1 - 0.35 and z0 + 0.35 < z < z1 - 0.35):
         return False
     return min((x - px) ** 2 + (z - pz) ** 2 for px, pz in linha) > folga * folga
@@ -421,7 +505,8 @@ def jardim(rng):
     """poucas cercas-vivas, flores e tufos de grama em tamanho real: {nome: [[x, z, giro, escala], ...]}"""
     linha = [(x / ESCALA, z / ESCALA) for x, z in linha_central(1.2)]
     cx, cz, hx, hz, r = LOTE
-    out = {"Arbusto_Folhas": [], "Arbusto_Folhao": [], "Arbusto_Capim": [], "Arbusto_Recorte": [], "Flor": [], "Tufo_Grama": []}
+    out = {"Arbusto_Folhas": [], "Arbusto_Folhao": [], "Arbusto_Capim": [], "Arbusto_Recorte": [], "Flor": [], "Tufo_Grama": [],
+           "Trevo": []}
     ocupado = []
 
     def sorteia(folga, afasta):
@@ -450,16 +535,32 @@ def jardim(rng):
         p = sorteia(0.75, 0.0)
         if p:
             out["Tufo_Grama"].append([round(p[0], 3), round(p[1], 3), round(rng.uniform(0, 6.28), 3), round(rng.uniform(0.7, 1.5), 3)])
+    # trevos: moitas baixinhas pelo gramado, mais juntas em volta da cabana
+    xm, zm = (bc.CX0 + bc.CX1) / 2, bc.ZC
+    for k in range(400):
+        esc = rng.uniform(0.6, 1.2)
+        folga = 0.44 + 0.42 * esc           # a moita inteira fica fora da pista
+        if k < 190:                         # perto da casa
+            a, r = rng.uniform(0, 6.283), rng.uniform(3.6, 8.5)
+            x, z = xm + r * math.cos(a), zm + r * math.sin(a)
+            if not livre_no_gramado(x, z, linha, folga):
+                continue
+        else:
+            p = sorteia(folga, 0.0)
+            if not p:
+                continue
+            x, z = p
+        out["Trevo"].append([round(x, 3), round(z, 3), round(rng.uniform(0, 6.28), 3), round(esc, 3)])
     return out
 
 
 def cerca():
-    """cerca de ripas em volta do terreno, com o portao aberto na frente:
+    """cerca de ripas em volta do terreno, com o portao aberto na frente da casa (lado +x):
     modulos = [[x, z, giro, estica]] (cada um vai de um mourao ate o proximo), postes = [[x, z, giro]] (os do portao)"""
     x0, x1, z0, z1 = cerca_ret()
-    gx, gm = PORTAO
-    trechos = [((x0, z1), (gx - gm, z1)), ((gx + gm, z1), (x1, z1)), ((x1, z1), (x1, z0)), ((x1, z0), (x0, z0)), ((x0, z0), (x0, z1))]
-    mod, postes = [], [[gx - gm, z1, 0.0], [gx + gm, z1, 0.0]]
+    gz, gm = PORTAO
+    trechos = [((x1, gz - gm), (x1, z0)), ((x1, z0), (x0, z0)), ((x0, z0), (x0, z1)), ((x0, z1), (x1, z1)), ((x1, z1), (x1, gz + gm))]
+    mod, postes = [], [[x1, gz - gm, 0.0], [x1, gz + gm, 0.0]]
     for (ax, az), (bx, bz) in trechos:
         comp = math.hypot(bx - ax, bz - az)
         dx, dz = (bx - ax) / comp, (bz - az) / comp
@@ -524,17 +625,17 @@ def dados():
     tracado()
     K = ESCALA
     rng = random.Random(21)
-    bx, by, bz = bc.BOCA_CHAMINE
     r5 = lambda v: round(v, 5)
     return dict(
         escala=K,
         medidas=dict(P=P, BH=BH, PH=PH, NIVEL=NIVEL, RC=bp.RC, ASF=bp.ASF, ZEB=bp.ZEB, MURO=bp.MURO,
                      L_RAMPA=bp.L_RAMPA, H_RAMPA=bp.H_RAMPA, L_PONTE=bp.L_PONTE, H_PONTE=bp.H_PONTE,
                      L_LOOP=bp.L_LOOP, R_LOOP=bp.R_LOOP, LOOP_ZC=bp.LOOP_ZC, LOOP_X=bp.LOOP_X,
+                     L_LADEIRA=bp.L_LADEIRA, H_LADEIRA=bp.H_LADEIRA, L_ONDAS=bp.L_ONDAS, H_ONDAS=bp.H_ONDAS, N_ONDAS=bp.N_ONDAS,
                      Y_ALTO=Y_ALTO, R1_PAR=bp.R1_PAR, R2_PAR=bp.R2_PAR, L_PAREDE=bp.L_PAREDE, S_PAREDE=r5(bp.s_parede(Y_ALTO))),
         # pista, muros e acessorios: unidades de pista (as do carro)
         pecas=[dict(tipo=p["tipo"], modelo=p["modelo"], cor=p["cor"], esp=p["esp"], x=r5(p["x"]), z=r5(p["z"]), y=r5(p["y"]),
-                    giro=round(p["giro"], 6), comp=r5(p["comp"]), ang=round(p["ang"], 6)) for p in PISTA],
+                    giro=round(p["giro"], 6), comp=r5(p["comp"]), ang=round(p["ang"], 6), dy=r5(p["dy"])) for p in PISTA],
         cores=[HEX[c] for c in CORES_MURO],
         muros=muros(rng),
         acessorios=acessorios(),
@@ -547,7 +648,7 @@ def dados():
             jardim=jardim(rng),
             cerca=cerca(),
             ilha=dict(cx=LOTE[0], cz=LOTE[1], hx=LOTE[2], hz=LOTE[3], r=LOTE[4]),
-            chamine=[round(bx, 3), round(by, 3), round(bz, 3)],
+            chamine=None,                       # a cabana nao tem chamine (nem fumaca)
             quarto=dict(x0=bc.QX0, x1=bc.QX1, z0=bc.QZ0, z1=bc.QZ1, y0=bc.QY0, y1=bc.QY1,
                         lampada=[round(v, 3) for v in bc.LAMPADA], abajur=[round(v, 3) for v in bc.ABAJUR],
                         lanterna=[-4.59, round(bc.QY0 + 0.67, 3), round(bc.QZ0 + 0.21, 3)],
@@ -560,21 +661,33 @@ def dados():
 
 # ----------------------------------------------------------------- montagem no Blender
 def sob_medida(D):
-    """faz as pecas que so este circuito usa: retas de sobra, a subida e a descida da parede e o pilar"""
+    """faz as pecas que so este circuito usa: retas de sobra, a subida e a descida da parede e os pilares.
+    As pecas novas do kit (ondas e ladeiras) sao refeitas aqui tambem, para nao depender de rodar o kit inteiro."""
     mt = bp.mats_pista()
+    usados = {p["modelo"] for p in D["pecas"]}
+    for o in [o for o in bpy.data.objects if o.name.startswith("SM_Pista_Reta_L") and o.name[9:] not in usados]:
+        me = o.data                          # sobras do circuito anterior
+        bpy.data.objects.remove(o, do_unlink=True)
+        if me.users == 0:
+            bpy.data.meshes.remove(me)
     feitas = set()
     for p in D["pecas"]:
         nome = p["modelo"]
-        if nome in feitas or bpy.data.objects.get("SM_Pista_" + nome) is not None and not nome.startswith(("Reta_L", "Sobe", "Desce")):
+        if nome in feitas:
             continue
-        feitas.add(nome)
         if nome.startswith("Reta_L"):
             bp.sob_medida(nome, lambda M, L=p["comp"]: bp.pista_plana(M, bp.reto(L), mt))
         elif nome in ("Sobe", "Desce"):
             bp.sob_medida(nome, lambda M, d=(nome == "Desce"): bp.peca_parede(M, mt, Y_ALTO, d))
-        else:
+        elif nome in ("Ondas", "Ladeira_Sobe", "Ladeira_Desce"):
+            bp.sob_medida(nome, lambda M, f=bp.PECAS[nome]: f(M, mt))
+        elif bpy.data.objects.get("SM_Pista_" + nome) is None:
             raise RuntimeError("falta o modelo da peca " + nome)
+        else:
+            continue
+        feitas.add(nome)
     bp.sob_medida("Pilar", lambda M: bp.peca_pilar(M, Y_ALTO - PISO))
+    bp.sob_medida("Pilar_Baixo", lambda M: bp.peca_pilar(M, Y_VIADUTO))
     return sorted(feitas)
 
 
@@ -631,6 +744,7 @@ def monta(D):
 
 def build():
     D = dados()
+    folga = verifica()
     feitas = sob_medida(D)
     monta(D)
     os.makedirs(SAIDA, exist_ok=True)
@@ -641,7 +755,7 @@ def build():
     print("CIRCUITO", len(D["pecas"]), "pecas,", round(comp, 1), "un de pista; sob medida:", feitas, ";",
           {k: len(v) for k, v in D["muros"].items()}, "blocos;", len(D["acessorios"]), "acessorios;", len(D["extras"]), "pilares;",
           len(D["obstaculos"]), "obstaculos;", {k: len(v) for k, v in D["casa"]["jardim"].items()}, ";",
-          len(D["casa"]["cerca"]["modulos"]), "modulos de cerca ->", arq, os.path.getsize(arq), "bytes")
+          len(D["casa"]["cerca"]["modulos"]), "modulos de cerca; folga entre faixas", folga, "->", arq, os.path.getsize(arq), "bytes")
     return D
 
 

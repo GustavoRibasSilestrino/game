@@ -1,51 +1,50 @@
 # -*- coding: utf-8 -*-
 """
-Refaz o kit inteiro e exporta para o jogo. No Blender (aba Scripting):
+Refaz o circuito do rio e exporta para o jogo. No Blender (aba Scripting):
 
     import sys; sys.path.insert(0, r"<pasta do repositorio>/blender/pista")
     import build_tudo; build_tudo.tudo()
 
-Saida em assets/pista/: pecas.glb, blocos.glb, acessorios.glb, casa.glb e circuito.json.
+Saida em assets/pista/: pecas.glb (cais, leito do rio e tudo o que o rio espalha), acessorios.glb (cone, pneus,
+barreira), casa.glb (a casa de palafitas e as plantas soltas) e circuito.json.
 """
 import importlib
 import os
 import bpy
 import kit
-import estudio
-import build_blocos
-import build_pistas
+import tracado
+import contorno_casa
 import build_acessorios
 import build_casa
-import build_circuito
+import build_casa_rio
+import build_rio
 
-MODULOS = (kit, estudio, build_blocos, build_pistas, build_acessorios, build_casa, build_circuito)
+MODULOS = (kit, tracado, contorno_casa, build_acessorios, build_casa, build_casa_rio, build_rio)
 
 
 def constroi():
     for m in MODULOS:
         importlib.reload(m)
-    estudio.estudio()
-    build_blocos.build()
-    build_pistas.build()
     build_acessorios.build()
-    build_casa.build()
-    return build_circuito.build()
+    build_casa_rio.build()
+    return build_rio.build()
 
 
 def exporta():
     ob, cols = bpy.data.objects, bpy.data.collections
+    casa = ob["SM_Casa"]
+    casa.scale = (1.0, 1.0, 1.0)                # a casa vai em metros; o jogo aumenta (escala do circuito)
     lotes = {
-        "pecas.glb": list(cols["COL_Pistas"].objects) + list(cols["COL_Pistas_Cores"].objects),
-        "blocos.glb": list(cols["COL_Muro"].objects),
-        "acessorios.glb": list(cols["COL_Acessorios"].objects),
-        "casa.glb": [ob[n] for n in ("SM_Casa", "SM_Gramado", "SM_Arbusto_Folhas", "SM_Arbusto_Folhao", "SM_Arbusto_Capim",
-                                     "SM_Arbusto_Recorte", "SM_Tufo_Grama", "SM_Flor", "SM_Cerca", "SM_Cerca_Poste")],
+        "pecas.glb": list(cols["COL_Rio"].objects),
+        "acessorios.glb": [o for o in cols["COL_Acessorios"].objects if o.name in ("SM_Cone", "SM_Pneus", "SM_Barreira")],
+        "casa.glb": [ob[n] for n in ("SM_Casa", "SM_Arbusto_Folhas", "SM_Arbusto_Folhao", "SM_Arbusto_Capim",
+                                     "SM_Arbusto_Recorte", "SM_Tufo_Grama", "SM_Flor", "SM_Trevo")],
     }
     feitos = {}
     for arq, objs in lotes.items():
         caminho, tam = kit.exporta(objs, arq)
-        feitos[arq] = (round(tam / 1024), sum(kit.tris(o) for o in objs))
-    print("EXPORTADO (KB, triangulos):", feitos)
+        feitos[arq] = (round(tam / 1024), sum(kit.tris(o) for o in objs), len(objs))
+    print("EXPORTADO (KB, triangulos, objetos):", feitos)
     return feitos
 
 
