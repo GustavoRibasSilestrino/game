@@ -51,3 +51,6 @@ html, body {
   .susp { bottom: 96px; }
   .volta { font-size: 14px; top: 58px; }
 }
+
+/* corrida no teclado: o ponteiro do mouse some da tela */
+body.correndo, body.correndo * { cursor: none !important; }

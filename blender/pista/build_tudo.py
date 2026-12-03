@@ -39,7 +39,7 @@ def exporta():
         "blocos.glb": list(cols["COL_Muro"].objects),
         "acessorios.glb": list(cols["COL_Acessorios"].objects),
         "casa.glb": [ob[n] for n in ("SM_Casa", "SM_Gramado", "SM_Arbusto_Folhas", "SM_Arbusto_Folhao", "SM_Arbusto_Capim",
-                                     "SM_Arbusto_Recorte", "SM_Tufo_Grama", "SM_Flor")],
+                                     "SM_Arbusto_Recorte", "SM_Tufo_Grama", "SM_Flor", "SM_Cerca", "SM_Cerca_Poste")],
     }
     feitos = {}
     for arq, objs in lotes.items():

@@ -12,6 +12,9 @@ const $ = (id) => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
 const TESTE = QS.has('teste');
 const limita = (v, a, b) => Math.min(b, Math.max(a, v));
+// Na pista oficial o carrinho entra pela metade do tamanho (cabem varios lado a lado). A suspensao continua
+// calculada nas medidas do modelo: so o que encosta no mundo (posicao das rodas, altura do chao) passa por EC.
+const EC = TESTE ? 1 : 0.5;
 
 const canvas = $('jogo');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -178,9 +181,9 @@ function corte(mat) {
 const carro = {
   pronto: false, x: 0, z: 0, psi: 0, v: 0, delta: 0, giro: 0,
   zc: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0, aLongS: 0, aLatS: 0, comp: [0, 0, 0, 0],
-  pi: 0, sAnt: 0, noAr: 0, raspando: 0, pouso: 0, loop: null, aLat: 0,
+  pi: 0, sAnt: 0, noAr: 0, raspando: 0, pouso: 0, loop: null, par: null, aLat: 0,
 };
-const MEIA_LARG = 1.32, MEIO_COMP = 1.75;       // a caixa do carro para as batidas
+const MEIA_LARG = 1.32 * EC, MEIO_COMP = 1.75 * EC;       // a caixa do carro para as batidas
 let ROOT, BODY, rodas = [], eixos = [], miras = [];
 let R = 0.605, ENTRE_EIXOS = 1.77;
 const NEG_Z = new THREE.Vector3(0, 0, -1);
@@ -193,6 +196,7 @@ function montaCarro(gltf) {
   scene.add(g);
   const N = (n) => g.getObjectByName(n);
   ROOT = N('ROOT'); BODY = N('BODY_CTRL');
+  ROOT.scale.setScalar(EC);
   rodas = ['FL', 'FR', 'RL', 'RR'].map((k) => {
     const ctrl = N('WHEEL_CTRL_' + k);
     return { k, ctrl, spin: N('WHEEL_SPIN_' + k), steer: N('WHEEL_STEER_' + k), x: ctrl.position.x, zl: ctrl.position.z, alt: ctrl.position.y, vel: 0, ar: false };
@@ -249,6 +253,7 @@ Promise.all([pCarro, pPista]).then(([gltf, p]) => {
   $('hud').hidden = false;
   $('volta').hidden = !pista;
   if (matchMedia('(pointer: coarse)').matches) $('toque').hidden = false;
+  else document.body.classList.add('correndo');       // corrida no teclado: some o ponteiro do mouse
 }).catch((err) => {
   txt('Não consegui carregar o jogo (confira a pasta assets).');
   console.error(err);
@@ -282,7 +287,7 @@ function contaVolta() {
 function reiniciar() {
   const [x, z, psi] = pista ? pista.largada : [0, 0, 0];
   Object.assign(carro, { x, z, psi, v: 0, delta: 0, giro: 0, zc: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0, aLongS: 0, aLatS: 0,
-    pi: 0, sAnt: 0, noAr: 0, raspando: 0, pouso: 0, loop: null, aLat: 0 });
+    pi: 0, sAnt: 0, noAr: 0, raspando: 0, pouso: 0, loop: null, par: null, aLat: 0 });
   if (pista) {
     carro.pi = pista.foco = Math.max(0, pista.acha(x, z, 0));
     carro.sAnt = pista.Q.s;
@@ -290,17 +295,16 @@ function reiniciar() {
     Object.assign(volta, { n: 0, t0: null, ultima: null, meio: false });
     volta.rel = (pista.cum[carro.pi] + carro.sAnt - pista.uLinha + pista.total) % pista.total;
   }
-  const h = altura(x, z);
+  const h = altura(x, z) / EC;
   carro.zc = h;
   for (const r of rodas) { r.alt = h + R; r.vel = 0; r.ar = false; }
-  cam.giro = 0;
   aplicar();
   posicionarCamera(1);
 }
 
 // ------------------------------------------------------------------ controles
 const teclas = new Set();
-const cam = { modo: 0, giro: 0, incl: 0.33, dist: 8.5, arrastando: false };
+const cam = { modo: 0, incl: 0.33, dist: TESTE ? 8.5 : 5.4 };       // a camera so muda na tecla C
 const MODOS = ['perseguição', 'de perto (suspensão)', 'de cima'];
 let qualAuto = !TESTE && !QS.get('q') && !localStorage.getItem('monster-graficos');
 function rotulo() {
@@ -318,22 +322,13 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   teclas.add(e.code);
   if (e.code === 'KeyR') reiniciar();
-  if (e.code === 'KeyC') { cam.modo = (cam.modo + 1) % MODOS.length; cam.giro = 0; rotulo(); }
+  if (e.code === 'KeyC') { cam.modo = (cam.modo + 1) % MODOS.length; rotulo(); }
   if (e.code === 'KeyM') $('musica').textContent = som.musica() ? '♪ música ligada' : '♪ música desligada';
   if (e.code === 'KeyG' && visual) qualidade(NIVEIS[(NIVEIS.indexOf(visual.nivel) + 1) % NIVEIS.length], true);
 });
 addEventListener('keyup', (e) => teclas.delete(e.code));
 addEventListener('blur', () => teclas.clear());
 addEventListener('pointerdown', () => som.inicia());
-canvas.addEventListener('pointerdown', (e) => { cam.arrastando = true; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointerup', () => { cam.arrastando = false; });
-canvas.addEventListener('pointermove', (e) => {
-  if (!cam.arrastando) return;
-  cam.giro -= e.movementX * 0.006;
-  cam.incl = Math.min(1.35, Math.max(0.06, cam.incl + e.movementY * 0.004));
-});
-canvas.addEventListener('dblclick', () => { cam.giro = 0; });
-addEventListener('wheel', (e) => { cam.dist = Math.min(22, Math.max(4.5, cam.dist * (1 + Math.sign(e.deltaY) * 0.1))); }, { passive: true });
 for (const b of document.querySelectorAll('#toque button')) {
   const k = b.dataset.k;
   const liga = (e) => { e.preventDefault(); som.inicia(); teclas.add(k); b.classList.add('on'); };
@@ -346,12 +341,15 @@ for (const b of document.querySelectorAll('#toque button')) {
 const tem = (...ks) => ks.some((k) => teclas.has(k));
 
 // --------------------------------------------------------------------- fisica
-const VMAX = 12, VRE = 5, ACEL = 7, FREIO = 14, ARRASTO = 1.0, ESTERCO = THREE.MathUtils.degToRad(21);
+const VMAX = 12, VRE = 5, ACEL = 7, FREIO = 14, ARRASTO = 1.0;
+const ESTERCO = THREE.MathUtils.degToRad(TESTE ? 21 : 17), V_ESTERCO = TESTE ? 9 : 5.5;   // o volante fecha com a velocidade
 const K = 26, AMORT_C = 1.1, AMORT_R = 4.6,   // mola macia; amortecedor frouxo na batida e firme na volta
    I_TH = 0.75, I_PH = 0.30, XS = 0.60, BATENTE = 0.10, CURSO = -0.14;
 const DESLOC = [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4];
 const GRAV = 24;            // queda das rodas no ar (pulo da rampa)
 const GRAV_LOOP = 4;        // o quanto a subida do loop segura o carro
+const GRAV_PAR = 5;         // e o quanto a parede segura (a pista de brinquedo "gruda" o carrinho)
+const MEIA_PAR = 2.84;      // ate onde o meio do carro vai de lado na pista da parede
 const volta2pi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** acelerador, freio e arrasto (igual no chao e dentro do loop) */
@@ -372,6 +370,7 @@ function passo(dt) {
   const acel = (tem('KeyW', 'ArrowUp') ? 1 : 0) - (tem('KeyS', 'ArrowDown') ? 1 : 0);
   const vira = (tem('KeyA', 'ArrowLeft') ? 1 : 0) - (tem('KeyD', 'ArrowRight') ? 1 : 0);
   if (c.loop) { passoLoop(dt, acel); return; }
+  if (c.par) { passoParede(dt, acel, vira); return; }
   const v0 = c.v;
   const sn = Math.sin(c.psi), cs = Math.cos(c.psi);
   const noAr = pista !== null && c.noAr === 4;      // as quatro rodas no ar: sem motor, sem freio e sem volante
@@ -385,9 +384,9 @@ function passo(dt) {
   }
   if (!noAr) motor(dt, acel, ladeira);
   const aLong = noAr ? 0 : (c.v - v0) / dt + 6.0 * ladeira;
-  const dmax = ESTERCO / (1 + Math.abs(c.v) / 9);
+  const dmax = ESTERCO / (1 + Math.abs(c.v) / V_ESTERCO);
   c.delta += (vira * dmax - c.delta) * Math.min(1, 9 * dt);
-  const wz = noAr ? 0 : (c.v / ENTRE_EIXOS) * Math.tan(c.delta);
+  const wz = noAr ? 0 : (c.v / (ENTRE_EIXOS * EC)) * Math.tan(c.delta);
   c.psi += wz * dt;
   const xa = c.x, za = c.z;
   c.x += Math.sin(c.psi) * c.v * dt;
@@ -396,17 +395,17 @@ function passo(dt) {
   else if (Math.abs(c.x) > LIMITE || Math.abs(c.z) > LIMITE) {
     c.x = Math.min(LIMITE, Math.max(-LIMITE, c.x)); c.z = Math.min(LIMITE, Math.max(-LIMITE, c.z)); c.v *= 0.5;
   }
-  c.giro += (c.v * dt) / R;
+  c.giro += (c.v * dt) / (R * EC);
   const aLat = c.v * wz;
   c.aLat = aLat;
   // a carroceria sente a aceleracao aos poucos (sem tranco) e so um pouco: empina/inclina de leve
   const suave = Math.min(1, dt / 0.22);
   c.aLongS += (Math.max(-9, Math.min(9, aLong)) - c.aLongS) * suave;
   c.aLatS += (Math.max(-10, Math.min(10, aLat)) - c.aLatS) * suave;
-  suspensao(dt, c.loop !== null);
+  suspensao(dt, c.loop !== null || c.par !== null);
 }
 
-/** muros de blocos, guarda-corpos, funil e entrada do loop */
+/** muros de blocos, guarda-corpos, funil, entrada do loop e da pista que sobe a parede */
 function paredes(dt, xa, za) {
   const c = carro, M = pista.M;
   let i = pista.acha(c.x, c.z, c.pi, 4);
@@ -416,15 +415,24 @@ function paredes(dt, xa, za) {
   const p = pista.pecas[i];
   // a faixa da esquerda leva para dentro do loop
   if (p.tipo === 'Loop' && i === c.pi && c.v > 0 && c.sAnt < M.LOOP_ZC && s >= M.LOOP_ZC && d > 0.9) {
-    c.loop = { i, th: 0, e: limita(d - M.LOOP_X, -0.22, 0.22) };
+    c.loop = { i, th: 0, e: limita(d - M.LOOP_X, -0.6, 0.6) };
     pista.loop(i, 0, c.loop.e, loopPos, loopQuat);
-    c.zc -= M.NIVEL;
+    c.zc -= M.NIVEL / EC;
+    c.pi = pista.foco = i; c.sAnt = s;
+    return;
+  }
+  // a pista deita na parede: dali em diante o carro anda preso nela (entra por baixo ou, de re, por cima)
+  if (p.trilho) {
+    const comeco = s < M.L_PAREDE / 2;
+    c.par = { i, s: comeco ? Math.max(0.01, s) : M.S_PAREDE - Math.max(0.01, M.L_PAREDE - s), e: limita(d, -MEIA_PAR, MEIA_PAR), ty: 0 };
+    c.par.ty = pista.trilho(i, c.par.s, c.par.e, loopPos, loopQuat);
+    c.zc -= loopPos.y / EC;
     c.pi = pista.foco = i; c.sAnt = s;
     return;
   }
   // de re nao da para subir de volta na rampa: o fim dela e um degrau
   const ant = pista.pecas[(i + pista.pecas.length - 1) % pista.pecas.length];
-  if (ant.tipo === 'Rampa' && c.v < 0 && s < 1.7 && c.zc < M.NIVEL + 0.6) {
+  if (ant.tipo === 'Rampa' && c.v < 0 && s < 1.7 && c.zc * EC < p.y + M.NIVEL + 0.6) {
     const pt = pista.ponto(i, 1.7, d);
     c.x = pt.x; c.z = pt.z; s = 1.7;
     if (c.v < -1) som.batida(-c.v, 'bloco');
@@ -466,19 +474,51 @@ function passoLoop(dt, acel) {
   c.v = limita(c.v, -VMAX, VMAX);
   L.th += (c.v / M.R_LOOP) * dt;
   c.delta += (0 - c.delta) * Math.min(1, 9 * dt);
-  c.giro += (c.v * dt) / R;
+  c.giro += (c.v * dt) / (R * EC);
   const p = pista.pecas[L.i];
   if (L.th >= 2 * Math.PI || L.th <= 0) {
     const frente = L.th > 0;
     const pt = pista.ponto(L.i, M.LOOP_ZC + (frente ? 0.05 : -0.05), (frente ? -M.LOOP_X : M.LOOP_X) + L.e);
     c.x = pt.x; c.z = pt.z; c.psi = p.giro; c.sAnt = M.LOOP_ZC + (frente ? 0.05 : -0.05);
-    c.zc += M.NIVEL;
-    for (const r of rodas) { r.alt = M.NIVEL + R; r.vel = 0; r.ar = false; }
+    c.zc += M.NIVEL / EC;
+    for (const r of rodas) { r.alt = M.NIVEL / EC + R; r.vel = 0; r.ar = false; }
     c.loop = null;
     return;
   }
   pista.loop(L.i, L.th, L.e, loopPos, loopQuat);
   c.x = loopPos.x; c.z = loopPos.z; c.psi = p.giro;
+  c.aLongS *= 1 - Math.min(1, dt / 0.22);
+  c.aLatS *= 1 - Math.min(1, dt / 0.22);
+  c.aLat = 0;
+  suspensao(dt, true);
+}
+
+/** na pista da parede o carro tambem anda preso: s vai de 0 a S_PAREDE (sobe ate a janela, ou desce dela) */
+function passoParede(dt, acel, vira) {
+  const c = carro, L = c.par, M = pista.M, N = pista.pecas.length;
+  motor(dt, acel, 0);
+  if (!tem('Space')) c.v -= GRAV_PAR * L.ty * dt;
+  c.v = limita(c.v, -VMAX, VMAX);
+  L.s += c.v * dt;
+  L.e = limita(L.e + vira * 2.4 * dt * Math.min(1, Math.abs(c.v) / 3) * Math.sign(c.v || 1), -MEIA_PAR, MEIA_PAR);
+  c.delta += (vira * ESTERCO * 0.35 - c.delta) * Math.min(1, 9 * dt);
+  c.giro += (c.v * dt) / (R * EC);
+  if (L.s >= M.S_PAREDE || L.s <= 0) {
+    // saiu: volta a rodar solto na peca vizinha (a de cima ou a de baixo)
+    const frente = L.s > 0;
+    const j = (L.i + (frente ? 1 : N - 1)) % N;
+    const s = frente ? 0.02 : pista.pecas[j].comp - 0.02;
+    const pt = pista.ponto(j, s, L.e);
+    c.x = pt.x; c.z = pt.z; c.psi = pt.giro;
+    c.pi = pista.foco = j; c.sAnt = s;
+    const h = pista.altura(c.x, c.z) / EC;
+    c.zc += h;
+    for (const r of rodas) { r.alt = h + R; r.vel = 0; r.ar = false; }
+    c.par = null;
+    return;
+  }
+  L.ty = pista.trilho(L.i, L.s, L.e, loopPos, loopQuat);
+  c.x = loopPos.x; c.z = loopPos.z; c.psi = pista.pecas[L.i].giro;
   c.aLongS *= 1 - Math.min(1, dt / 0.22);
   c.aLatS *= 1 - Math.min(1, dt / 0.22);
   c.aLat = 0;
@@ -494,16 +534,17 @@ function suspensao(dt, presa) {
     let alt;
     if (presa) { alt = R; r.vel = 0; r.ar = false; }
     else {
-      const wx = c.x + r.x * c2 + r.zl * s2, wzp = c.z - r.x * s2 + r.zl * c2;
+      const wx = c.x + EC * (r.x * c2 + r.zl * s2), wzp = c.z + EC * (-r.x * s2 + r.zl * c2);
       let alvo = -1e9;
-      for (const o of DESLOC) alvo = Math.max(alvo, altura(wx + s2 * o, wzp + c2 * o) + Math.sqrt(R * R - o * o));
+      for (const o of DESLOC) alvo = Math.max(alvo, altura(wx + s2 * o * EC, wzp + c2 * o * EC) / EC + Math.sqrt(R * R - o * o));
       if (pista) {
         // a roda nao cai mais rapido que a gravidade: no fim da rampa ela voa
-        const queda = r.alt + (r.vel - GRAV * dt) * dt;
-        if (queda > alvo + 1e-4) { r.vel -= GRAV * dt; alt = queda; r.ar = true; ar++; }
+        const g = GRAV / EC;
+        const queda = r.alt + (r.vel - g * dt) * dt;
+        if (queda > alvo + 1e-4) { r.vel -= g * dt; alt = queda; r.ar = true; ar++; }
         else {
-          if (r.ar && r.vel < -4) c.pouso = Math.max(c.pouso, -r.vel);
-          r.vel = Math.min((alvo - r.alt) / dt, 9);
+          if (r.ar && r.vel < -4 / EC) c.pouso = Math.max(c.pouso, -r.vel * EC);
+          r.vel = Math.min((alvo - r.alt) / dt, 9 / EC);
           alt = alvo; r.ar = false;
         }
       } else { r.vel = (alvo - r.alt) / dt; alt = alvo; }
@@ -529,7 +570,7 @@ function suspensao(dt, presa) {
 
 function aplicar() {
   const c = carro;
-  if (c.loop) { ROOT.position.copy(loopPos); ROOT.quaternion.copy(loopQuat); }
+  if (c.loop || c.par) { ROOT.position.copy(loopPos); ROOT.quaternion.copy(loopQuat); }
   else { ROOT.position.set(c.x, 0, c.z); ROOT.rotation.set(0, c.psi, 0); }
   BODY.position.set(0, c.zc, 0);
   BODY.rotation.set(c.th, 0, -c.ph, 'ZYX');
@@ -565,21 +606,35 @@ function aplicar() {
 // --------------------------------------------------------------------- camera
 // A camera nunca fica parada: em todos os modos ela anda junto com o carro.
 const alvoCam = new THREE.Vector3(), posCam = new THREE.Vector3(), olhoCam = new THREE.Vector3();
+const cimaAlvo = new THREE.Vector3(0, 1, 0);
 function posicionarCamera(k) {
-  const c = carro;
-  const base = c.loop ? loopPos.y : altura(c.x, c.z) * 0.3 + c.zc;
-  alvoCam.set(c.x, base + 1.35, c.z);
-  let ang = c.psi + Math.PI + cam.giro, incl = cam.incl, dist = cam.dist;
-  if (cam.modo === 1) { ang = c.psi + Math.PI * 0.62 + cam.giro; incl = 0.12; dist = Math.min(cam.dist, 6); alvoCam.y = base + 0.9; }
+  const c = carro, e = TESTE ? 1 : 0.6;
+  const base = c.loop || c.par ? loopPos.y : c.zc * EC;
+  alvoCam.set(c.x, base + 1.35 * e, c.z);
+  let ang = c.psi + Math.PI, incl = cam.incl, dist = cam.dist;
+  if (cam.modo === 1) { ang = c.psi + Math.PI * 0.62; incl = 0.12; dist = cam.dist * 0.7; alvoCam.y = base + 0.9 * e; }
   if (cam.modo === 2) { incl = 1.32; dist = cam.dist * 1.9; }
   if (c.loop && cam.modo !== 2) {                 // no loop a camera vai para o lado de fora, para o arco nao tapar o carro
     const pt = pista.ponto(c.loop.i, pista.M.LOOP_ZC, 0);
     alvoCam.set(pt.x, pista.M.NIVEL + pista.M.R_LOOP * 0.95, pt.z).lerp(loopPos, 0.35);
-    ang = c.psi + Math.PI + 1.05 + cam.giro; incl = 0.2; dist = Math.max(cam.dist, 8.5) * 1.75;
+    ang = c.psi + Math.PI + 1.05; incl = 0.2; dist = 15;
   }
-  posCam.set(alvoCam.x + Math.sin(ang) * Math.cos(incl) * dist, alvoCam.y + Math.sin(incl) * dist, alvoCam.z + Math.cos(ang) * Math.cos(incl) * dist);
-  posCam.y = Math.max(posCam.y, altura(posCam.x, posCam.z) + 0.6);
+  if (c.par) {
+    // na parede a camera gira junto com o carro: fica "atras" (embaixo dele na subida) e afastada da parede
+    vz.set(0, 0, 1).applyQuaternion(loopQuat); vy.set(0, 1, 0).applyQuaternion(loopQuat); vx.set(1, 0, 0).applyQuaternion(loopQuat);
+    alvoCam.copy(loopPos).addScaledVector(vy, 0.8);
+    if (cam.modo === 2) posCam.copy(alvoCam).addScaledVector(vy, dist).addScaledVector(vz, -0.5);
+    else if (cam.modo === 1) posCam.copy(alvoCam).addScaledVector(vx, -dist * 0.8).addScaledVector(vz, -dist * 0.5).addScaledVector(vy, dist * 0.25);
+    else posCam.copy(alvoCam).addScaledVector(vz, -dist * Math.cos(incl)).addScaledVector(vy, dist * Math.sin(incl) + 0.6);
+    posCam.y = Math.max(posCam.y, 0.5);
+    cimaAlvo.copy(cam.modo === 2 ? vz : vy);      // o "para cima" da tela e o teto do carro: descendo a parede ele continua indo para o fundo da tela
+  } else {
+    cimaAlvo.set(0, 1, 0);
+    posCam.set(alvoCam.x + Math.sin(ang) * Math.cos(incl) * dist, alvoCam.y + Math.sin(incl) * dist, alvoCam.z + Math.cos(ang) * Math.cos(incl) * dist);
+    posCam.y = Math.max(posCam.y, altura(posCam.x, posCam.z) + 0.6 * e);
+  }
   camera.position.lerp(posCam, k);
+  camera.up.lerp(cimaAlvo, Math.min(1, k * 2.5)).normalize();
   olhoCam.lerp(alvoCam, Math.min(1, k * 3));       // o ponto para onde ela olha tambem desliza (sem tranco no loop)
   camera.lookAt(olhoCam);
   if (sol) {
@@ -611,17 +666,19 @@ function avanca(dt) {
   for (let i = 0; i < n; i++) {
     passo(dt / n);
     if (pista) {
-      const baixo = c.loop ? 1e9 : Math.min(rodas[0].alt, rodas[1].alt, rodas[2].alt, rodas[3].alt) - R;
+      const preso = c.loop || c.par;
+      const baixo = preso ? 1e9 : (Math.min(rodas[0].alt, rodas[1].alt, rodas[2].alt, rodas[3].alt) - R) * EC;
       pista.passoObst(dt / n, c, MEIA_LARG, MEIO_COMP, baixo, (f, tipo) => som.batida(f, tipo));
-      if (!c.loop) contaVolta();
+      if (!preso) contaVolta();
       c.raspando -= dt / n;
     }
   }
   aplicar();
   posicionarCamera(1 - Math.exp(-6 * dt));
   if (pista) pista.atualiza(dt);
+  if (visual && visual.ambiente) visual.ambiente(dt);
   // painel
-  $('vel').textContent = Math.round(Math.abs(c.v) * 3.6);
+  $('vel').textContent = Math.round(Math.abs(c.v) * 3.6 / EC);      // na escala do carrinho
   rodas.forEach((r, i) => {
     const el = $('s-' + r.k), comp = c.comp[i];
     const px = Math.min(30, Math.abs(comp) * 230);
@@ -640,7 +697,7 @@ function avanca(dt) {
   const acel = (tem('KeyW', 'ArrowUp') ? 1 : 0) - (tem('KeyS', 'ArrowDown') ? 1 : 0);
   const noAr = pista !== null && c.noAr === 4;
   let freio = 0;
-  if (!noAr && !c.loop) {
+  if (!noAr && !c.loop && !c.par) {
     if (tem('Space') && Math.abs(c.v) > 1) freio = 1;
     else if (acel * c.v < 0 && Math.abs(c.v) > 1.5) freio = 0.6;
     freio = Math.max(freio, Math.min(0.8, (Math.abs(c.aLat) - 8.5) / 5));

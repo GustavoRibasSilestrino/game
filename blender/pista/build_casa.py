@@ -11,6 +11,7 @@ import math, random
 import bpy, bmesh
 from mathutils import Vector
 from kit import *
+import build_moveis as moveis
 
 # ----------------------------------------------------------------- medidas
 YB = 0.5                                 # base de pedra
@@ -33,6 +34,18 @@ A_G, B_G = 0.9, 0.05                     # garagem
 G_CUME = GPAR + 0.2 + (A_G * G_MZ - B_G * G_MZ * G_MZ)
 UPV = Vector((0.0, 1.0, 0.0))
 BOCA_CHAMINE = [0.0, 0.0, 0.0]            # preenchido por casa(): de onde sai a fumaca
+
+# as duas janelas abertas por onde a pista de brinquedo passa: (centro, largura, altura do meio, altura)
+JAN_Y, JAN_H = 2.05, 1.75
+JAN_FRENTE = (F_XC, 2.5)                  # na parede da frente (z = CZ), em x = F_XC
+JAN_LADO = (0.0, 1.9)                     # na parede esquerda (x = CX0), em z = 0
+PEITORIL = JAN_Y - (JAN_H - 0.12) / 2     # beirada de baixo do vao das duas janelas
+# o quarto por tras delas (so esse comodo existe por dentro)
+TW = 0.14                                 # espessura da parede
+QX0, QX1, QZ0, QZ1, QY0, QY1 = CX0 + TW, -3.2, -2.1, CZ - TW, YB, 3.05
+LAMPADA = ((QX0 + QX1) / 2, 2.5, (QZ0 + QZ1) / 2)       # a lampada do lustre (de onde sai a luz do quarto)
+ABAJUR = (QX0 + 2.45, QY0 + 0.84, QZ0 + 0.26)          # abajur do criado-mudo
+TAPETE = (-7.1, QY0, 2.55)                              # centro do tapete de brincar
 
 
 def sela(x):
@@ -94,6 +107,12 @@ def mats():
         vaso=e("Vaso", "#D9703A", 0.6), fumaca=e("Fumaca", "#F4F1FA", 0.95),
         correio=e("Correio", "#E23B35", 0.4), tapete=e("Tapete", "#C8382A", 0.9),
         grama=[e("Grama", "#4FA83A", 0.85), e("Grama_Clara", "#7BC84A", 0.85), e("Grama_Escura", "#3B8A2E", 0.85)],
+        quarto=e("Quarto", "#BFE3F2", 0.9), quarto_b=e("Quarto_Barra", "#8CC8E8", 0.9), teto=e("Quarto_Teto", "#F7F3EA", 0.9),
+        branco=e("Quarto_Branco", "#FBFAF6", 0.55),
+        piso=[e("Madeira_Piso", "#C98A4B", 0.5), e("Madeira_Piso_Clara", "#D89C5C", 0.5), e("Madeira_Piso_Escura", "#B5773C", 0.5)],
+        colcha=e("Quarto_Colcha", "#3D7BE8", 0.85), tapete_q=e("Tapete_Quarto", "#F2C94C", 0.95),
+        vidro_ab=mat("MAT_Casa_Vidro", "#CFEFFB", rug=0.08),
+        cerca=[e("Madeira_Cerca", "#C58A4E", 0.6), e("Madeira_Cerca_Clara", "#D9A066", 0.6)],
     )
 
 
@@ -256,6 +275,166 @@ def corpo(M, x0, x1, pts_fn, m, n=10):
 
 
 # ----------------------------------------------------------------- aberturas
+def janela_aberta(M, mt, P, u, y, w, h, fr=0.2):
+    """janela escancarada: moldura em U (sem a travessa de baixo, por onde a pista passa) e as duas folhas
+    abertas para fora, quase encostadas na parede"""
+    X = P.em(u, y)
+    cont = contorno("ret", w, h, 0.16)
+    n = 6
+    pts = [(w / 2, -h / 2 - 0.12)] + cont[n:len(cont) - n] + [(-w / 2, -h / 2 - 0.12)]
+    quadros = []
+    for i, p in enumerate(pts):
+        a = Vector((*pts[max(0, i - 1)], 0.0))
+        b = Vector((*pts[min(len(pts) - 1, i + 1)], 0.0))
+        t = (b - a).normalized()
+        quadros.append((Vector((*p, 0.0)), Vector((-t.y, t.x, 0.0)), Vector((0.0, 0.0, 1.0))))
+    sec = perfil_ret(-fr / 2, fr / 2, 0.0, 0.2, 0.055)
+    M.varre(quadros, lambda k: sec, [mt["madeira"]], lambda j, k: 0, M=X)
+    lw, hi = (w - fr) / 2 - 0.03, h - fr - 0.04
+    for sg in (1, -1):
+        Xl = X @ T(sg * (w / 2 - fr / 2), 0.0, 0.2) @ RY(-sg * math.radians(22))
+        cx = lambda a0, y0, a1, y1, s0, s1, m, r=0.025: M.caixa((min(sg * a0, sg * a1), y0, s0), (max(sg * a0, sg * a1), y1, s1),
+                                                              m, r=r, seg=1, M=Xl)
+        cx(0.0, -hi / 2, 0.09, hi / 2, 0.0, 0.07, mt["madeira"])
+        cx(lw - 0.09, -hi / 2, lw, hi / 2, 0.0, 0.07, mt["madeira"])
+        for yy in (-hi / 2, -0.045, hi / 2 - 0.09):
+            cx(0.0, yy, lw, yy + 0.09, 0.0, 0.07, mt["madeira"])
+        cx(0.06, -hi / 2 + 0.06, lw - 0.06, hi / 2 - 0.06, 0.025, 0.045, mt["vidro_ab"], r=0.0)
+        M.esfera((sg * (lw - 0.045), -0.25, 0.1), 0.045, mt["ouro"], seg=10, aneis=6, M=Xl)
+
+
+def quad(M, m, pts, fora, plano=True):
+    """um quadrilatero virado para "fora" """
+    n = (Vector(pts[1]) - Vector(pts[0])).cross(Vector(pts[3]) - Vector(pts[0]))
+    M.cru(pts, [(0, 1, 2, 3)] if n.dot(Vector(fora)) > 0 else [(3, 2, 1, 0)], m, normal=tuple(fora) if plano else None)
+
+
+def painel(M, m, f, us, v0, v1, fora, furos=()):
+    """parede em grade no plano (u, v): f(u, v) -> ponto; v0 e v1 = base e topo (numero ou funcao de u);
+    furos = [(ua, ub, va, vb)] ficam vazados; fora = para onde a parede olha"""
+    fn = lambda g: g if callable(g) else (lambda u, g=g: g)
+    v0, v1 = fn(v0), fn(v1)
+    us = sorted(set([round(u, 6) for u in us] + [round(a, 6) for fu in furos for a in fu[:2]]))
+    for ua, ub in zip(us, us[1:]):
+        tiras, lo = [], v0
+        for a, b, va, vb in sorted(furos, key=lambda q: q[2]):
+            if a - 1e-6 <= ua and ub <= b + 1e-6:
+                tiras.append((lo, fn(va)))
+                lo = fn(vb)
+        tiras.append((lo, v1))
+        for g0, g1 in tiras:
+            if g1(ua) - g0(ua) < 1e-5 and g1(ub) - g0(ub) < 1e-5:
+                continue
+            quad(M, m, [f(ua, g0(ua)), f(ub, g0(ub)), f(ub, g1(ub)), f(ua, g1(ua))], fora)
+
+
+def furo_janela(centro, w):
+    return (centro - (w - 0.12) / 2, centro + (w - 0.12) / 2, PEITORIL, JAN_Y + (JAN_H - 0.12) / 2)
+
+
+def corpo_principal(M, mt):
+    """as paredes do corpo principal, com o vao das duas janelas abertas, e o forro inclinado por baixo do telhado"""
+    m = mt["parede"]
+    xs = [CX0 + (CX1 - CX0) * i / 12 for i in range(13)]
+    zs = [-CZ + 2 * CZ * i / 16 for i in range(17)]
+    topo = lambda x, z: h_princ(x, z) - ESP_T - 0.02
+    painel(M, m, lambda u, v: (u, v, CZ), xs, 0.25, lambda u: topo(u, CZ), (0, 0, 1), [furo_janela(*JAN_FRENTE)])
+    painel(M, m, lambda u, v: (u, v, -CZ), xs, 0.25, lambda u: topo(u, -CZ), (0, 0, -1))
+    painel(M, m, lambda u, v: (CX0, v, u), zs, 0.25, lambda u: topo(CX0, u), (-1, 0, 0), [furo_janela(*JAN_LADO)])
+    painel(M, m, lambda u, v: (CX1, v, u), zs, 0.25, lambda u: topo(CX1, u), (1, 0, 0))
+    for xa, xb in zip(xs, xs[1:]):
+        for za, zb in zip(zs, zs[1:]):
+            quad(M, m, [(xa, topo(xa, za), za), (xa, topo(xa, zb), zb), (xb, topo(xb, zb), zb), (xb, topo(xb, za), za)],
+                 (0, 1, 0), plano=False)
+
+
+def quarto(M, mt, rng):
+    """o quarto de crianca atras das janelas abertas: e por ele que a pista atravessa a casa"""
+    ff, fe = furo_janela(*JAN_FRENTE), furo_janela(*JAN_LADO)
+    xs = [QX0 + (QX1 - QX0) * i / 6 for i in range(7)]
+    zs = [QZ0 + (QZ1 - QZ0) * i / 8 for i in range(9)]
+    barra = QY0 + 0.95
+    for m, y0, y1 in ((mt["quarto_b"], QY0, barra), (mt["quarto"], barra, QY1)):
+        cf = [(a, b, max(c, y0), min(d, y1)) for a, b, c, d in (ff,) if c < y1 and d > y0]
+        ce = [(a, b, max(c, y0), min(d, y1)) for a, b, c, d in (fe,) if c < y1 and d > y0]
+        painel(M, m, lambda u, v: (u, v, QZ1), xs, y0, y1, (0, 0, -1), cf)
+        painel(M, m, lambda u, v: (u, v, QZ0), xs, y0, y1, (0, 0, 1))
+        painel(M, m, lambda u, v: (QX0, v, u), zs, y0, y1, (1, 0, 0), ce)
+        painel(M, m, lambda u, v: (QX1, v, u), zs, y0, y1, (-1, 0, 0))
+    quad(M, mt["teto"], [(QX0, QY1, QZ0), (QX1, QY1, QZ0), (QX1, QY1, QZ1), (QX0, QY1, QZ1)], (0, -1, 0))
+    # assoalho de tabuas
+    z, k = QZ0, 0
+    while z < QZ1 - 1e-6:
+        zb = min(QZ1, z + 0.24)
+        x = QX0 - rng.uniform(0.0, 1.2)
+        while x < QX1:
+            xb = min(QX1, x + rng.uniform(1.3, 2.1))
+            xa = max(QX0, x)
+            if xb - xa > 0.02:
+                quad(M, mt["piso"][(k + rng.randrange(3)) % 3], [(xa + 0.004, QY0, z + 0.004), (xb - 0.004, QY0, z + 0.004),
+                                                               (xb - 0.004, QY0, zb - 0.004), (xa + 0.004, QY0, zb - 0.004)], (0, 1, 0))
+            x = xb
+            k += 1
+        z = zb
+    quad(M, mt["madeira"], [(QX0, QY0 - 0.01, QZ0), (QX1, QY0 - 0.01, QZ0), (QX1, QY0 - 0.01, QZ1), (QX0, QY0 - 0.01, QZ1)], (0, 1, 0))
+    # espessura da parede no vao das janelas
+    a, b, c, d = ff
+    for pts, fora in (([(a, c, QZ1), (b, c, QZ1), (b, c, CZ), (a, c, CZ)], (0, 1, 0)),
+                      ([(a, d, QZ1), (b, d, QZ1), (b, d, CZ), (a, d, CZ)], (0, -1, 0)),
+                      ([(a, c, QZ1), (a, d, QZ1), (a, d, CZ), (a, c, CZ)], (1, 0, 0)),
+                      ([(b, c, QZ1), (b, d, QZ1), (b, d, CZ), (b, c, CZ)], (-1, 0, 0))):
+        quad(M, mt["branco"], pts, fora)
+    a, b, c, d = fe
+    for pts, fora in (([(QX0, c, a), (QX0, c, b), (CX0, c, b), (CX0, c, a)], (0, 1, 0)),
+                      ([(QX0, d, a), (QX0, d, b), (CX0, d, b), (CX0, d, a)], (0, -1, 0)),
+                      ([(QX0, c, a), (QX0, d, a), (CX0, d, a), (CX0, c, a)], (0, 0, 1)),
+                      ([(QX0, c, b), (QX0, d, b), (CX0, d, b), (CX0, c, b)], (0, 0, -1))):
+        quad(M, mt["branco"], pts, fora)
+    # rodape e a faixa que separa as duas cores da parede
+    for y0, y1, s in ((QY0, QY0 + 0.13, 0.035), (barra - 0.035, barra + 0.035, 0.025)):
+        M.caixa((QX0, y0, QZ0), (QX1, y1, QZ0 + s), mt["branco"], r=0.01, seg=1)
+        M.caixa((QX1 - s, y0, QZ0), (QX1, y1, QZ1), mt["branco"], r=0.01, seg=1)
+        M.caixa((QX0, y0, QZ1 - s), (ff[0] - 0.1, y1, QZ1), mt["branco"], r=0.01, seg=1)
+        M.caixa((ff[1] + 0.1, y0, QZ1 - s), (QX1, y1, QZ1), mt["branco"], r=0.01, seg=1)
+        M.caixa((QX0, y0, QZ0), (QX0 + s, y1, fe[0] - 0.1), mt["branco"], r=0.01, seg=1)
+        M.caixa((QX0, y0, fe[1] + 0.1), (QX0 + s, y1, QZ1), mt["branco"], r=0.01, seg=1)
+    # moveis das referencias: cama no canto do fundo, criado-mudo com abajur, estante e armario
+    mm = moveis.mats()
+    moveis.cama(M, mm, T(QX0 + 0.03, QY0, QZ0 + 0.03 + 0.64) @ RY(math.pi / 2))
+    cx, cz = ABAJUR[0], ABAJUR[2]
+    M.caixa((cx - 0.24, QY0, cz - 0.22), (cx + 0.24, QY0 + 0.52, cz + 0.22), mm["mad"], r=0.03)
+    M.caixa((cx - 0.17, QY0 + 0.28, cz + 0.2), (cx + 0.17, QY0 + 0.46, cz + 0.255), mm["cl"], r=0.02, seg=1)
+    M.esfera((cx, QY0 + 0.37, cz + 0.27), 0.025, mm["ferro"], seg=10, aneis=6)
+    M.cilindro((cx, QY0 + 0.52, cz), 0.09, 0.04, mt["metal"], seg=12)
+    M.cilindro((cx, QY0 + 0.55, cz), 0.018, 0.2, mt["metal"], seg=8, ch=0.0)
+    M.torno([(0.0, QY0 + 0.72), (0.17, QY0 + 0.72), (0.1, QY0 + 0.95), (0.0, QY0 + 0.95)], mt["luz"], seg=14, M=T(cx, 0.0, cz))
+    moveis.estante(M, mm, rng, T(-4.92, QY0, QZ0 + 0.02))
+    moveis.armario(M, mm, T(QX1 - 0.02, QY0, QZ0 + 0.82) @ RY(-math.pi / 2))
+    # porta (fechada) para o resto da casa
+    M.caixa((QX1 - 0.05, QY0, 1.25), (QX1 - 0.005, QY0 + 2.08, 2.25), mt["branco"], r=0.02, seg=1)
+    M.caixa((QX1 - 0.07, QY0 + 0.1, 1.35), (QX1 - 0.04, QY0 + 0.95, 2.15), mt["teto"], r=0.02, seg=1)
+    M.caixa((QX1 - 0.07, QY0 + 1.05, 1.35), (QX1 - 0.04, QY0 + 1.98, 2.15), mt["teto"], r=0.02, seg=1)
+    M.esfera((QX1 - 0.1, QY0 + 1.0, 1.36), 0.04, mt["ouro"], seg=10, aneis=6)
+    # bau de brinquedos, tapete, torre de blocos e bola
+    M.caixa((QX1 - 0.8, QY0, 2.7), (QX1 - 0.06, QY0 + 0.42, 3.9), mt["correio"], r=0.05)
+    M.caixa((QX1 - 0.83, QY0 + 0.4, 2.67), (QX1 - 0.04, QY0 + 0.52, 3.93), mt["correio_a"], r=0.05)
+    M.caixa((QX1 - 0.86, QY0 + 0.2, 3.2), (QX1 - 0.8, QY0 + 0.32, 3.4), mt["ouro"], r=0.02, seg=1)
+    # tapete de estradinha com os brinquedos
+    Xt = T(*TAPETE)
+    moveis.tapete(M, mm, rng, Xt)
+    moveis.brinquedos(M, mm, rng, Xt)
+    # quadros em cima da cama e o lustre pendurado no meio do quarto
+    for x, w, h, m in ((QX0 + 0.85, 0.6, 0.75, mt["correio_a"]), (QX0 + 1.7, 0.75, 0.55, mt["tapete_q"])):
+        M.caixa((x - w / 2 - 0.05, 2.1 - h / 2 - 0.05, QZ0), (x + w / 2 + 0.05, 2.1 + h / 2 + 0.05, QZ0 + 0.04), mm["mad"], r=0.02, seg=1)
+        M.caixa((x - w / 2, 2.1 - h / 2, QZ0 + 0.03), (x + w / 2, 2.1 + h / 2, QZ0 + 0.05), m, r=0.0)
+    lx, ly, lz = LAMPADA
+    M.cilindro((lx, QY1 - 0.04, lz), 0.09, 0.04, mt["branco"], seg=14)
+    M.cilindro((lx, ly + 0.1, lz), 0.012, QY1 - ly - 0.12, mt["metal"], seg=8, ch=0.0)
+    M.torno([(0.3, ly - 0.07), (0.31, ly - 0.06), (0.06, ly + 0.2), (0.04, ly + 0.2), (0.04, ly + 0.17), (0.285, ly - 0.06), (0.3, ly - 0.07)],
+            mt["tapete_q"], seg=20, M=T(lx, 0.0, lz))
+    M.esfera((lx, ly, lz), 0.085, mt["luz"], seg=16, aneis=10)
+
+
 def janela(M, mt, P, u, y, w, h, tipo="ret", peitoril=True, verga=True, cruz=(2, 2), fr=0.2):
     """moldura larga e arredondada, vidros acesos em dois tons e travessas"""
     X = P.em(u, y)
@@ -439,7 +618,10 @@ def cunhais(M, mt, rng, x, z, y0, y1, dx, dz):
         la, lb = (0.72, 0.42) if k % 2 == 0 else (0.42, 0.72)
         xa, xb = sorted((x + dx * 0.07, x - dx * la))
         za, zb = sorted((z + dz * 0.07, z - dz * lb))
-        M.caixa((xa, y, za), (xb, y + 0.26, zb), mt["tij"][(k + rng.randrange(2)) % 3], r=0.05)
+        # duas placas em L (uma em cada parede): por dentro da casa a quina fica livre para o quarto
+        m = mt["tij"][(k + rng.randrange(2)) % 3]
+        M.caixa((xa, y, min(z + dz * 0.07, z - dz * 0.06)), (xb, y + 0.26, max(z + dz * 0.07, z - dz * 0.06)), m, r=0.05)
+        M.caixa((min(x + dx * 0.07, x - dx * 0.06), y, za), (max(x + dx * 0.07, x - dx * 0.06), y + 0.26, zb), m, r=0.05)
         y += 0.3
         k += 1
 
@@ -452,8 +634,8 @@ def rodape(M, mt, P, u0, u1):
 def casa(M, mt, rng):
     zs = [-CZ + 2 * CZ * i / 16 for i in range(17)]
     # corpo principal: paredes + sotao, com o topo acompanhando a sela do telhado
-    corpo(M, CX0, CX1, lambda x: [(-CZ, 0.25)] + [(z, h_princ(x, z) - ESP_T - 0.02) for z in zs] + [(CZ, 0.25)],
-          mt["parede"], n=12)
+    corpo_principal(M, mt)
+    quarto(M, mt, rng)
     gz = [GZ0 + (GZ1 - GZ0) * i / 12 for i in range(13)]
     corpo(M, CX1 - 0.2, GX1, lambda x: [(GZ0, 0.25)] + [(z, h_gar(z) - ESP_T - 0.02) for z in gz] + [(GZ1, 0.25)],
           mt["parede"], n=2)
@@ -588,8 +770,7 @@ def casa(M, mt, rng):
     F = Parede("+z", CZ)
     FE = Parede("+z", CZ + 0.12)
     rodape(M, mt, F, CX0, CX1)
-    janela(M, mt, F, F_XC, 2.05, 2.5, 1.75, cruz=(2, 2), verga=False)
-    floreira(M, mt, rng, F, F_XC, 2.05 - 0.875 - 0.3, 2.6)
+    janela_aberta(M, mt, F, JAN_FRENTE[0], JAN_Y, JAN_FRENTE[1], JAN_H)
     janela(M, mt, FE, F_XC, PAR + 1.3, 1.25, 1.55, tipo="arco", cruz=(2, 2), peitoril=True, verga=False)
     du = -0.9
     porta(M, mt, F, du, YB)
@@ -598,16 +779,16 @@ def casa(M, mt, rng):
     tijolinhos(M, mt, rng, F, CX0 + 0.8, CX1 - 0.8, YB + 0.5, PAR - 0.2, 5,
                evita=((F_XC - 1.6, F_XC + 1.6, 0.5, 3.6), (du - 1.9, du + 1.9, 0.0, 4.0)))
     # degraus de pedra e capacho
-    laje_pedra(M, mt, rng, 2.5, 1.6, 0.26, T(du, 0.0, CZ + 0.7))
-    laje_pedra(M, mt, rng, 2.0, 1.0, 0.5, T(du, 0.0, CZ + 0.38))
-    M.caixa((du - 0.5, 0.49, CZ + 0.2), (du + 0.5, 0.56, CZ + 0.68), mt["tapete"], r=0.03)
+    laje_pedra(M, mt, rng, 2.4, 1.1, 0.26, T(du, 0.0, CZ + 0.47))
+    laje_pedra(M, mt, rng, 1.9, 0.72, 0.5, T(du, 0.0, CZ + 0.3))
+    M.caixa((du - 0.5, 0.49, CZ + 0.12), (du + 0.5, 0.56, CZ + 0.56), mt["tapete"], r=0.03)
     # garagem
     G = Parede("+z", GZ1)
     rodape(M, mt, G, CX1, GX1)
     porta_garagem(M, mt, G, gu, 4.7, 2.45, YB - 0.38)
     lanterna(M, mt, G, gu, 3.25)
     for k in (-1, 0, 1):                 # soleira da garagem: tres lajes de pedra
-        laje_pedra(M, mt, rng, 1.86, 1.8, 0.13, T(gu + k * 1.82, 0.0, GZ1 + 0.82))
+        laje_pedra(M, mt, rng, 1.86, 1.2, 0.13, T(gu + k * 1.82, 0.0, GZ1 + 0.62))
 
     # ---- fundos
     B = Parede("-z", -CZ)
@@ -627,8 +808,7 @@ def casa(M, mt, rng):
     # ---- lado esquerdo (x = CX0): empena alta com janela, respiro redondo e lanterna
     E = Parede("-x", CX0)
     rodape(M, mt, E, -CZ, CZ)
-    janela(M, mt, E, 0.0, 2.15, 1.9, 1.6)
-    floreira(M, mt, rng, E, 0.0, 2.15 - 0.8 - 0.3, 2.0)
+    janela_aberta(M, mt, E, JAN_LADO[0], JAN_Y, JAN_LADO[1], JAN_H)
     janela(M, mt, E, 0.0, PAR + 1.75, 1.0, 0, tipo="circ", cruz=(2, 2), peitoril=False)
     lanterna(M, mt, E, 2.6, 2.7)
     tijolinhos(M, mt, rng, E, -CZ + 0.8, CZ - 0.8, YB + 0.5, PAR - 0.1, 4, evita=((-1.2, 1.2, 0.6, 3.4), (2.2, 3.0, 2.0, 3.2)))
@@ -1061,6 +1241,28 @@ def correio(M, mt):
                 cola([(x0, f(x0) - 0.007), (x1, f(x1) - 0.007), (x1, f(x1) + 0.007), (x0, f(x0) + 0.007)], la, ls, ad[4], 0.006)
 
 
+CERCA_L, CERCA_H = 2.0, 1.05
+
+
+def mourao(M, mt, h=CERCA_H + 0.2, esp=0.075):
+    M.caixa((-esp, 0.0, -esp), (esp, h, esp), mt["porta"], r=0.02, seg=1)
+    M.torno([(esp * 1.5, h), (esp * 1.5, h + 0.04), (0.0, h + 0.16)], mt["porta"], seg=4, ang0=math.pi / 4)
+
+
+def cerca(M, mt, rng):
+    """um modulo da cerca de ripas: vai de x = 0 (onde fica o mourao) ate x = CERCA_L"""
+    mourao(M, mt)
+    for y in (0.28, 0.78):
+        M.caixa((0.0, y - 0.045, -0.02), (CERCA_L, y + 0.045, 0.02), mt["porta"], r=0.012, seg=1)
+    n = 9
+    for k in range(n):
+        x = CERCA_L * (k + 0.5 + 0.5) / (n + 1)
+        w, h = 0.065, CERCA_H + rng.uniform(-0.03, 0.03)
+        poly = [(-w, 0.04), (w, 0.04), (w, h - 0.11), (0.0, h), (-w, h - 0.11)]
+        M.prisma(poly, 0.02, 0.05, lambda a, b, c: (a, b, c), mt["cerca"][k % 2], r=0.008, seg=1,
+                 M=T(x, 0.0, 0.0) @ RZ(rng.uniform(-0.02, 0.02)))
+
+
 def vaso(M, mt, rng):
     M.torno([(0.0, 0.0), (0.26, 0.0), (0.28, 0.03), (0.36, 0.5), (0.4, 0.52), (0.4, 0.62), (0.34, 0.63), (0.32, 0.56),
              (0.0, 0.56)], mt["vaso"], seg=18)
@@ -1075,15 +1277,8 @@ def vaso(M, mt, rng):
 
 # cercas-vivas presas a casa: (x, z, giro, (comprimento, altura, largura), estilo)
 JARDIM = [
-    (-7.9, CZ + 1.0, 0.0, (2.3, 1.1, 1.05), "folhas"),
-    (2.05, CZ + 0.9, 0.0, (1.5, 0.9, 0.95), "capim"),
-    (GX1 + 0.35, GZ1 + 0.95, 0.0, (1.3, 1.35, 1.1), "folhao"),
-    (CX0 - 0.95, 3.2, math.pi / 2, (1.7, 0.9, 0.95), "recorte"),
-    (CX0 - 1.0, -3.1, math.pi / 2, (2.1, 1.15, 1.05), "folhas"),
-    (-7.5, -CZ - 1.0, 0.0, (2.3, 1.0, 1.05), "folhao"),
-    (0.7, -CZ - 0.95, 0.0, (1.7, 1.25, 0.95), "recorte"),
-    (GX1 + 0.95, -2.5, math.pi / 2, (1.9, 1.0, 1.0), "capim"),
-    (6.2, GZ0 - 0.95, 0.0, (1.7, 0.95, 0.95), "folhas"),
+    (-7.75, CZ + 0.95, 0.0, (2.2, 1.05, 1.0), "folhas"),
+    (CX0 - 0.9, 3.1, math.pi / 2, (1.8, 0.95, 0.95), "recorte"),
 ]
 ESTILOS = ("folhas", "folhao", "capim", "recorte")
 
@@ -1103,11 +1298,11 @@ def build():
     for x in (-2.55, 0.75):
         tmp = Malha()
         vaso(tmp, mt, rng)
-        M.anexa(tmp, T(x, 0.0, CZ + 0.8))
+        M.anexa(tmp, T(x, 0.0, CZ + 0.52))
     du = -0.9
-    for i in range(6):                   # caminho de lajes ate perto da pista de brinquedo
+    for i in range(7):                   # caminho de lajes: da pista de brinquedo ate o portao da cerca
         laje_pedra(M, mt, rng, rng.uniform(1.15, 1.45), rng.uniform(0.7, 0.85), 0.12,
-                   T(du + 0.22 * math.sin(i * 1.9), 0.0, CZ + 2.45 + i * 0.98) @ RY(rng.uniform(-0.16, 0.16)))
+                   T(du + 0.22 * math.sin(i * 1.9), 0.0, CZ + 2.6 + i * 0.98) @ RY(rng.uniform(-0.16, 0.16)))
     tmp = Malha()
     correio(tmp, mt)
     M.anexa(tmp, T(du + 1.8, 0.0, CZ + 6.3) @ RY(0.45) @ Matrix.Diagonal((1.2, 1.2, 1.2, 1.0)))
@@ -1124,6 +1319,8 @@ def build():
         ("SM_Flor", lambda m_: flor_solta(m_, mt), (42.0, 0.0, 0.0)),
         ("SM_Correio", lambda m_: correio(m_, mt), (44.0, 0.0, 0.0)),
         ("SM_Fumaca", lambda m_: fumaca(m_, mt, random.Random(2)), (bx, -bz, by - 0.05)),
+        ("SM_Cerca", lambda m_: cerca(m_, mt, random.Random(4)), (46.0, 0.0, 0.0)),
+        ("SM_Cerca_Poste", lambda m_: mourao(m_, mt, CERCA_H + 0.45, 0.095), (49.5, 0.0, 0.0)),
     ]
     extras = {}
     for nome, fn, pos in soltos:

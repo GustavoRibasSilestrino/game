@@ -1,5 +1,5 @@
 // Visual da pista oficial: ceu azul fisico, sol com sombras em cascata, luz ambiente tirada do proprio ceu,
-// oclusao ambiente, brilho, nitidez e "textura" procedural (sempre nitida, de perto ou de longe) nos materiais.
+// oclusao ambiente, traco preto de desenho, brilho, nitidez e "textura" procedural (sempre nitida, de perto ou de longe) nos materiais.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { CSM } from 'three/addons/csm/CSM.js';
@@ -9,6 +9,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 let csm = null;                       // sombras em cascata (so existe na pista oficial)
 const comCSM = new WeakSet();
@@ -83,11 +84,11 @@ function detalhe(mat, { esc, cor = 0, rug = 0, relevo = 0, pinta = 0 }) {
   });
 }
 
-// receitas por nome de material (as medidas sao do mundo do jogo; a casa entra 6x maior)
+// receitas por nome de material (as medidas sao do mundo do jogo; a casa entra 12x maior e o carrinho pela metade)
 const RECEITAS = [
-  [/^MAT_Asfalto/, { esc: 7.0, cor: 0.20, rug: 0.16, relevo: 0.035, pinta: 0.05 }],
-  [/^MAT_Borracha/, { esc: 14.0, cor: 0.14, rug: 0.12, relevo: 0.012 }],
-  [/^MAT_Plastico/, { esc: 26.0, cor: 0.035, rug: 0.10, relevo: 0.0022 }],
+  [/^MAT_Asfalto/, { esc: 12.0, cor: 0.20, rug: 0.16, relevo: 0.035, pinta: 0.05 }],
+  [/^MAT_Borracha/, { esc: 22.0, cor: 0.14, rug: 0.12, relevo: 0.012 }],
+  [/^MAT_Plastico/, { esc: 40.0, cor: 0.035, rug: 0.10, relevo: 0.0022 }],
   [/^MAT_Gramado/, { esc: [1.5, 0.5, 1.5], cor: 0.26, rug: 0.08, relevo: 0.10 }],
   [/^MAT_(Casa_)?Terra/, { esc: 0.9, cor: 0.26, rug: 0.10, relevo: 0.16 }],
   [/^MAT_Casa_Parede/, { esc: 1.7, cor: 0.07, rug: 0.10, relevo: 0.035 }],
@@ -163,7 +164,88 @@ const NITIDEZ = {
     }`,
 };
 
+// ------------------------------------------------------------------- contorno
+/**
+ * Traco preto de desenho em volta de tudo. A cena e desenhada mais uma vez so com as normais e a profundidade;
+ * onde a profundidade da um salto (a beirada de um objeto) ou a normal vira de repente (uma quina), entra o traco.
+ * A luz, as sombras e os materiais continuam os mesmos por baixo: o traco e so somado no fim.
+ */
+class Contorno extends Pass {
+  constructor(scene, camera, fora) {
+    super();
+    this.scene = scene; this.camera = camera; this.fora = fora;
+    this.alvo = new THREE.WebGLRenderTarget(4, 4, {
+      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+      depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType),
+    });
+    this.normais = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
+    this.mat = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false,
+      uniforms: {
+        tDiffuse: { value: null }, tN: { value: this.alvo.texture }, tD: { value: this.alvo.depthTexture },
+        uPx: { value: new THREE.Vector2(1, 1) }, uEsp: { value: 1 }, uPerto: { value: 0.1 }, uLonge: { value: 1000 },
+        uForca: { value: 0.92 }, uCor: { value: new THREE.Color(0.012, 0.010, 0.016) },
+      },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tN; uniform sampler2D tD;
+        uniform vec2 uPx; uniform float uEsp; uniform float uPerto; uniform float uLonge; uniform float uForca; uniform vec3 uCor;
+        varying vec2 vUv;
+        float prof(vec2 o){ return texture2D(tD, vUv + o).x; }
+        vec3 norm(vec2 o){ return texture2D(tN, vUv + o).xyz * 2.0 - 1.0; }
+        float dist(float d){ return uPerto * uLonge / (uLonge - d * (uLonge - uPerto)); }
+        void main(){
+          vec4 cor = texture2D(tDiffuse, vUv);
+          vec2 o = uPx * uEsp;
+          float dc = prof(vec2(0.0));
+          float dl = prof(vec2(-o.x, 0.0)), dr = prof(vec2(o.x, 0.0)), db = prof(vec2(0.0, -o.y)), dt = prof(vec2(0.0, o.y));
+          float da = prof(vec2(-o.x, -o.y)), dd = prof(vec2(o.x, o.y)), de = prof(vec2(-o.x, o.y)), df = prof(vec2(o.x, -o.y));
+          // a profundidade gravada e reta sobre qualquer plano: a "curvatura" dela so aparece nas beiradas
+          float curva = max(max(abs(dl + dr - 2.0 * dc), abs(db + dt - 2.0 * dc)), max(abs(da + dd - 2.0 * dc), abs(de + df - 2.0 * dc)));
+          float z = dist(min(dc, min(min(dl, dr), min(db, dt))));
+          float salto = curva * z * (uLonge - uPerto) / (uLonge * uPerto);          // degrau, em relacao a distancia
+          float beira = smoothstep(0.010, 0.026, salto);
+          vec3 n = norm(vec2(0.0));
+          float vira = max(max(1.0 - dot(n, norm(vec2(-o.x, 0.0))), 1.0 - dot(n, norm(vec2(o.x, 0.0)))),
+                           max(1.0 - dot(n, norm(vec2(0.0, -o.y))), 1.0 - dot(n, norm(vec2(0.0, o.y)))));
+          float quina = smoothstep(0.32, 0.7, vira) * (1.0 - smoothstep(110.0, 340.0, z));   // de longe as quinas miudas somem (senao vira borrao)
+          float traco = max(beira, quina) * (1.0 - 0.75 * smoothstep(600.0, 1500.0, z));
+          gl_FragColor = vec4(mix(cor.rgb, uCor, traco * uForca), cor.a);
+        }`,
+    });
+    this.quad = new FullScreenQuad(this.mat);
+    this.cor0 = new THREE.Color();
+  }
+
+  setSize(w, h) {
+    this.alvo.setSize(w, h);
+    this.mat.uniforms.uPx.value.set(1 / w, 1 / h);
+    this.mat.uniforms.uEsp.value = Math.max(1, h / 660);      // traco com a mesma grossura em qualquer resolucao
+  }
+
+  render(renderer, escreve, le) {
+    const { scene, camera, fora } = this;
+    const vis = fora.map((o) => o.visible);
+    fora.forEach((o) => { o.visible = false; });
+    const fundo = scene.background, mat0 = scene.overrideMaterial, sombras = renderer.shadowMap.autoUpdate;
+    const alfa = renderer.getClearAlpha();
+    renderer.getClearColor(this.cor0);
+    scene.background = null; scene.overrideMaterial = this.normais; renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(this.alvo);
+    renderer.setClearColor(0x8080ff, 1);
+    renderer.clear();
+    renderer.render(scene, camera);
+    scene.background = fundo; scene.overrideMaterial = mat0; renderer.shadowMap.autoUpdate = sombras;
+    renderer.setClearColor(this.cor0, alfa);
+    fora.forEach((o, i) => { o.visible = vis[i]; });
+    const u = this.mat.uniforms;
+    u.tDiffuse.value = le.texture; u.uPerto.value = camera.near; u.uLonge.value = camera.far;
+    renderer.setRenderTarget(this.renderToScreen ? null : escreve);
+    this.quad.render(renderer);
+  }
+}
+
 // -------------------------------------------------------------------- visual
+const DENTRO = /^MAT_Casa_(Quarto|Madeira_Piso|Madeira_Movel|Papelao|Brinquedo|Tapete_(Roxo|Bege|Estrada|Verde|Estrela|Branco|Quarto))|^MAT_Tecido_(Roxo|Branco|Urso)/;
 export const NIVEIS = ['ultra', 'alto', 'leve'];
 
 export function criarVisual(renderer, scene, camera) {
@@ -201,7 +283,7 @@ export function criarVisual(renderer, scene, camera) {
   }
 
   // sombras em cascata: bem finas perto do carro, e ainda assim a casa inteira faz sombra
-  camera.near = 0.3; camera.far = 3000; camera.updateProjectionMatrix();
+  camera.near = 0.15; camera.far = 3000; camera.updateProjectionMatrix();
   csm = new CSM({
     camera, parent: scene, cascades: 4, maxFar: 520, mode: 'custom', shadowMapSize: 2048,
     customSplitsCallback: (n, near, far, breaks) => { breaks.push(0.04, 0.125, 0.36, 1.0); },
@@ -223,7 +305,7 @@ export function criarVisual(renderer, scene, camera) {
   const composer = new EffectComposer(renderer, alvo);
   composer.addPass(new RenderPass(scene, camera));
   const gtao = new GTAOPass(scene, camera, 4, 4);
-  gtao.updateGtaoMaterial({ radius: 1.5, distanceExponent: 1.6, thickness: 1.2, scale: 1.25, samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false });
+  gtao.updateGtaoMaterial({ radius: 1.0, distanceExponent: 1.6, thickness: 1.0, scale: 1.25, samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false });
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, radiusExponent: 1, rings: 2, samples: 16 });
   gtao.blendIntensity = 0.9;
   const tamAO = gtao.setSize.bind(gtao);
@@ -237,6 +319,8 @@ export function criarVisual(renderer, scene, camera) {
     semAO.forEach((o, i) => { o.visible = vis[i]; });
   };
   composer.addPass(gtao);
+  const contorno = new Contorno(scene, camera, semAO);       // o traco de desenho entra antes do brilho (para nao brilhar)
+  composer.addPass(contorno);
   const brilho = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.16, 0.55, 2.4);
   composer.addPass(brilho);
   composer.addPass(new OutputPass());
@@ -244,11 +328,13 @@ export function criarVisual(renderer, scene, camera) {
   composer.addPass(nitidez);
 
   let nivel = 'ultra', larg = 4, alt = 4, quadroN = 0;
+  const ENV0 = scene.environmentIntensity, PRE0 = preenche.intensity, EXP0 = renderer.toneMappingExposure;
+  let penumbra = 0, comodo = null;        // 0 = la fora, 1 = a camera esta dentro do quarto
   const CADA = [1, 1, 2, 4];             // as cascatas de longe mudam devagar: nao precisam de todo quadro
   const feitos = new WeakSet();
 
   const V = {
-    csm, ceu, dirSol, semAO, composer,
+    csm, ceu, dirSol, semAO, composer, contorno,
     get nivel() { return nivel; },
     /** prepara um modelo: sombras, cascatas e o detalhe procedural de cada material */
     prepara(raiz, { sombra = true } = {}) {
@@ -265,12 +351,94 @@ export function criarVisual(renderer, scene, camera) {
       const r = RECEITAS.find(([re]) => re.test(m.name));
       if (r) detalhe(m, r[1]);
       if (m.emissive && m.emissiveIntensity > 0 && /Janela|Lanterna|Lampada/.test(m.name)) m.emissiveIntensity = Math.max(m.emissiveIntensity, 2.2);
+      if (DENTRO.test(m.name)) m.envMapIntensity = 0.42;             // o que so existe dentro do quarto quase nao ve o ceu
+    },
+    /**
+     * As luzes do quarto: a lampada do lustre (um foco para baixo, com sombra, e a claridade em volta),
+     * o abajur e os raios de sol que entram pela janela virada para o sol. q = casa.quarto do circuito, K = escala.
+     */
+    quarto(q, K) {
+      const [lx, ly, lz] = q.lampada.map((n) => n * K), piso = q.y0 * K;
+      const foco = new THREE.SpotLight(0xffd9a6, 1500, 120, 1.08, 0.85, 2);
+      foco.position.set(lx, ly, lz);
+      foco.target.position.set(lx, piso, lz);
+      foco.castShadow = true;
+      foco.shadow.mapSize.set(1024, 1024);
+      foco.shadow.camera.near = 1.5; foco.shadow.camera.far = 80;
+      foco.shadow.bias = -0.0012; foco.shadow.normalBias = 0.06;
+      foco.shadow.autoUpdate = false; foco.shadow.needsUpdate = true;
+      const claro = new THREE.PointLight(0xffca8c, 380, 90, 2);
+      claro.position.set(lx, ly - 1.2, lz);
+      const abajur = new THREE.PointLight(0xffb060, 150, 42, 2);
+      abajur.position.set(q.abajur[0] * K, q.abajur[1] * K, q.abajur[2] * K);
+      scene.add(foco, foco.target, claro, abajur);
+      // raios de sol: laminas quase transparentes que saem do vao da janela na direcao do sol ate o assoalho
+      const raios = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+        uniforms: { uForca: { value: 0.5 }, uT: { value: 0 } },
+        vertexShader: `attribute float aT; varying float vT; varying vec3 vW;
+          void main(){ vT = aT; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+        fragmentShader: `varying float vT; varying vec3 vW; uniform float uForca; uniform float uT;
+          float h(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+          float n(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+            return mix(mix(mix(h(i), h(i+vec3(1,0,0)), f.x), mix(h(i+vec3(0,1,0)), h(i+vec3(1,1,0)), f.x), f.y),
+                       mix(mix(h(i+vec3(0,0,1)), h(i+vec3(1,0,1)), f.x), mix(h(i+vec3(0,1,1)), h(i+vec3(1,1,1)), f.x), f.y), f.z); }
+          void main(){
+            float poeira = 0.65 + 0.7 * n(vW * 0.22 + vec3(uT * 0.05, -uT * 0.03, uT * 0.04));      // poeira boiando na luz
+            float a = uForca * poeira * smoothstep(0.0, 0.06, vT) * (1.0 - 0.8 * vT);
+            gl_FragColor = vec4(vec3(1.0, 0.86, 0.6) * a, 1.0);
+          }`,
+      });
+      const pos = [], at = [], idx = [];
+      const lamina = (p0, p1) => {                 // do trecho p0-p1 na janela ate onde o sol bate no assoalho
+        const b = pos.length / 3;
+        for (const p of [p0, p1]) {
+          const t = (p[1] - piso - 0.3) / dirSol.y;
+          pos.push(p[0], p[1], p[2], p[0] - dirSol.x * t, p[1] - dirSol.y * t, p[2] - dirSol.z * t);
+          at.push(0, 1);
+        }
+        idx.push(b, b + 1, b + 3, b, b + 3, b + 2);
+      };
+      for (const [eixo, plano, u0, u1, y0, y1] of q.janelas) {
+        const sinal = Math.sign(plano), dentro = (eixo === 'z' ? (sinal > 0 ? q.z1 : q.z0) : (sinal > 0 ? q.x1 : q.x0)) * K;
+        if ((eixo === 'z' ? dirSol.z : dirSol.x) * sinal < 0.15) continue;        // essa janela nao pega sol
+        const pt = (u, y) => (eixo === 'z' ? [u * K, y * K, dentro] : [dentro, y * K, u * K]);
+        const NU = 14, NV = 9;
+        for (let i = 0; i < NU; i++) { const u = u0 + (u1 - u0) * (i + 0.5) / NU; lamina(pt(u, y0), pt(u, y1)); }
+        for (let i = 0; i < NV; i++) { const y = y0 + (y1 - y0) * (i + 0.5) / NV; lamina(pt(u0, y), pt(u1, y)); }
+      }
+      let feixe = null;
+      if (idx.length) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('aT', new THREE.Float32BufferAttribute(at, 1));
+        g.setIndex(idx);
+        feixe = new THREE.Mesh(g, raios);
+        feixe.frustumCulled = false; feixe.renderOrder = 5;
+        scene.add(feixe);
+        semAO.push(feixe);
+      }
+      comodo = { foco, raios, x0: q.x0 * K, x1: q.x1 * K, z0: q.z0 * K, z1: q.z1 * K, piso, teto: q.y1 * K };
+    },
+    /** chamado a cada quadro: escurece o ambiente quando a camera esta dentro do quarto (so sobram a lampada e o sol da janela) */
+    ambiente(dt) {
+      if (!comodo) return;
+      const p = camera.position, c = comodo;
+      const dentro = p.x > c.x0 && p.x < c.x1 && p.z > c.z0 && p.z < c.z1 && p.y > c.piso && p.y < c.teto + 6;
+      penumbra += ((dentro ? 1 : 0) - penumbra) * Math.min(1, dt * 2.2);
+      scene.environmentIntensity = ENV0 * (1 - 0.74 * penumbra);
+      preenche.intensity = PRE0 * (1 - 0.85 * penumbra);
+      renderer.toneMappingExposure = EXP0 * (1 + 0.16 * penumbra);
+      c.raios.uniforms.uForca.value = 0.018 + 0.017 * penumbra;
+      // a sombra da lampada: todo quadro la dentro, de vez em quando la fora
+      if (penumbra > 0.02 ? quadroN % 2 === 0 : quadroN % 45 === 0) c.foco.shadow.needsUpdate = true;
     },
     qualidade(q) {
       nivel = q;
       gtao.enabled = q === 'ultra';
       brilho.enabled = q !== 'leve';
       nitidez.uniforms.uForca.value = q === 'ultra' ? 0.65 : 0.45;
+      nitidez.enabled = q !== 'leve';
       V.tamanho(larg, alt);
     },
     tamanho(w, h) {
@@ -287,11 +455,12 @@ export function criarVisual(renderer, scene, camera) {
     },
     render(t) {
       ceu.material.uniforms.uT.value = t;
+      if (comodo) comodo.raios.uniforms.uT.value = t;
       camera.updateMatrixWorld();
       csm.update();
       quadroN++;
       csm.lights.forEach((l, i) => { if ((quadroN + i) % CADA[i] === 0) l.shadow.needsUpdate = true; });
-      if (nivel === 'leve') renderer.render(scene, camera); else composer.render();
+      composer.render();
     },
   };
   return V;

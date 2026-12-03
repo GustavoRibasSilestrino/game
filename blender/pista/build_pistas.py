@@ -350,6 +350,102 @@ def peca_loop(M, mt):
         M.tijolo(1, 2, mt["base"], M=T(lado * 4.5, PH, LOOP_ZC), alt=3 * BH)
 
 
+# ------------------------------------------------------------- pista na parede
+R1_PAR, R2_PAR = 4.0, 3.0      # raios da subida: embaixo (a pista deita na parede) e em cima (entra pela janela)
+L_PAREDE = R1_PAR + R2_PAR     # quanto a peca anda para a frente
+
+
+def s_parede(y0):
+    """comprimento do caminho que sobe y0: arco, trecho em pe e arco"""
+    return (R1_PAR + R2_PAR) * math.pi / 2 + (y0 - R1_PAR - R2_PAR)
+
+
+def caminho_parede(y0, desce=False):
+    """sai deitada no chao, sobe em pe encostada na parede e deita de novo la em cima, y0 mais alto.
+    desce=True e a mesma peca ao contrario: comeca em cima e termina no chao"""
+    S = s_parede(y0)
+    a1 = R1_PAR * math.pi / 2
+    lv = y0 - R1_PAR - R2_PAR
+    N = Vector((1.0, 0.0, 0.0))
+
+    def sobe(s):
+        s = min(S, max(0.0, s))
+        if s < a1:
+            t = s / R1_PAR
+            C = Vector((0.0, NIVEL + R1_PAR * (1 - math.cos(t)), R1_PAR * math.sin(t)))
+            Tg = Vector((0.0, math.sin(t), math.cos(t)))
+        elif s < a1 + lv:
+            C = Vector((0.0, NIVEL + R1_PAR + (s - a1), R1_PAR))
+            Tg = Vector((0.0, 1.0, 0.0))
+        else:
+            t = (s - a1 - lv) / R2_PAR
+            C = Vector((0.0, NIVEL + y0 - R2_PAR + R2_PAR * math.sin(t), R1_PAR + R2_PAR - R2_PAR * math.cos(t)))
+            Tg = Vector((0.0, math.cos(t), math.sin(t)))
+        return C, N.copy(), Tg.cross(N).normalized()
+
+    def f(s):
+        if not desce:
+            return sobe(s)
+        C, n, U = sobe(S - s)
+        return Vector((C.x, C.y, L_PAREDE - C.z)), n, Vector((U.x, U.y, -U.z))
+
+    return Caminho(S, f, 3.0)
+
+
+def peca_parede(M, mt, y0, desce=False):
+    cam = caminho_parede(y0, desce)
+    S = cam.comp
+    faixa(M, cam, FOLGA, S - FOLGA, -ASF, ASF, -ESP - 0.02, 0.0, mt["asf"], r=0.02)
+    faixa(M, cam, FOLGA, S - FOLGA, -MURO + FOLGA, MURO - FOLGA, -NIVEL, -ESP - 0.01, mt["base"], r=0.04)
+    zebras(M, cam, mt, h=0.0, alt=0.34, base_h=-NIVEL + 0.02)
+    for lado in (1, -1):               # corrimao laranja por fora da zebra
+        lo, hi = (ZEB, MURO - 0.05) if lado > 0 else (-MURO + 0.05, -ZEB)
+        faixa(M, cam, 0.3, S - 0.3, lo, hi, -NIVEL + 0.02, 0.5, mt["base"], r=0.06)
+    tracejado(M, cam, mt, h=0.0)
+    a1 = R1_PAR * math.pi / 2
+    meio = a1 + (y0 - R1_PAR - R2_PAR) / 2
+    for s in (meio - 2.2, meio, meio + 2.2):
+        chevron(M, cam, (S - s) if desce else s, mt["amar"], 0.0)
+    # garras que prendem a pista na parede
+    zp = R1_PAR if not desce else L_PAREDE - R1_PAR
+    sg = 1.0 if not desce else -1.0
+    for y in (R1_PAR + 3.0, y0 - R2_PAR - 1.2):
+        for d in (-2.6, 2.6):
+            a, b = sorted((zp + sg * 0.28, zp + sg * 2.4))
+            M.caixa((d - 0.7, y, a), (d + 0.7, y + 0.6, b), mt["base"], r=0.08)
+            M.caixa((d - 1.0, y - 0.25, zp + sg * 2.4 - 0.12), (d + 1.0, y + 0.85, zp + sg * 2.4 + 0.12), mt["bran"], r=0.08)
+
+
+def peca_pilar(M, altura, cores=("Azul", "Amarelo", "Vermelho", "Verde")):
+    """dois pilares de blocos 2x2 com uma travessa: seguram a pista elevada. O topo fica em y = altura"""
+    n = max(1, int(altura / BH))
+    resto = altura - n * BH
+    for lado in (1, -1):
+        y = 0.0
+        for k in range(n):
+            m = plastico(cores[(k + (0 if lado > 0 else 2)) % len(cores)])
+            alt = BH + (resto if k == 0 else 0.0)
+            M.caixa((lado * 3.6 - P + FOLGA, y, -P + FOLGA), (lado * 3.6 + P - FOLGA, y + alt, P - FOLGA), m, r=0.04, seg=1)
+            y += alt
+    M.caixa((-3.6 - P, altura - 2 * BH, -0.28), (3.6 + P, altura - 2 * BH + PH, 0.28), plastico("Laranja"), r=0.04, seg=1)
+
+
+def sob_medida(nome, fn):
+    """peca feita na hora para o circuito (reta de um comprimento qualquer, subida de uma altura qualquer...)"""
+    c = col("COL_Pistas")
+    velho = bpy.data.objects.get("SM_Pista_" + nome)
+    if velho is not None:
+        me = velho.data
+        bpy.data.objects.remove(velho, do_unlink=True)
+        if me.users == 0:
+            bpy.data.meshes.remove(me)
+    M = Malha()
+    fn(M)
+    o = M.objeto("SM_Pista_" + nome, c)
+    o.location = (-18.0 - 12.0 * (len(c.objects) % 12), MOSTRA_Y - 30.0 - 18.0 * (len(c.objects) // 12), 0.0)
+    return o
+
+
 PECAS = {
     "Reta": peca_reta,
     "Curva90": lambda M, mt: peca_curva(M, mt, math.pi / 2),

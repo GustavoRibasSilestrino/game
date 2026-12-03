@@ -2,22 +2,36 @@
 // motor, freio/pneu cantando, raspao no muro, batidas, pouso, buzina e a trilha sonora.
 const midi = (n) => 440 * 2 ** ((n - 69) / 12);
 
-// trilha: 8 compassos de 16 tempos em la menor (Am Am F F C C G E)
-const BPM = 132;
-const BAIXO = [45, 45, 41, 41, 48, 48, 43, 40];
-const ACORDE = [[57, 60, 64], [57, 60, 64], [53, 57, 60], [53, 57, 60], [55, 60, 64], [55, 60, 64], [55, 59, 62], [56, 59, 64]];
+// trilha de desenho animado: 16 compassos em do maior, colcheias "puladas" (a 1a dura o dobro da 2a),
+// tuba fazendo "um-pa", xilofone na melodia, kazoo dobrando no refrao, bloquinhos de madeira,
+// apito de embolo e mola nas viradas. Cada compasso tem 8 passos (128 passos a volta inteira).
+const BPM = 158;
 const _ = null;
-const MELODIA = [
-  [69, _, 72, _, 76, _, 72, _, 74, _, 72, _, 69, _, _, _],
-  [69, _, 72, _, 76, _, 79, _, 76, _, _, _, 72, _, 74, _],
-  [77, _, 76, _, 72, _, 69, _, 72, _, _, _, 77, _, 76, _],
-  [72, _, _, _, 69, _, 72, _, 74, _, 76, _, 74, _, 72, _],
-  [76, _, 79, _, 84, _, 79, _, 76, _, 79, _, 76, _, 72, _],
-  [79, _, _, _, 76, _, 72, _, 76, _, _, _, 79, _, 81, _],
-  [83, _, 79, _, 74, _, 79, _, 83, _, 81, _, 79, _, 74, _],
-  [76, _, 80, _, 83, _, 80, _, 76, _, 80, _, 83, _, 88, _],
+// acorde de cada meio compasso: [baixo, quinta do baixo, notas do "pa"]
+const DO = [36, 43, [64, 67, 72]], FA = [41, 36, [65, 69, 72]], FAS = [42, 36, [66, 69, 72]], DOG = [43, 36, [64, 67, 72]];
+const LA7 = [45, 40, [61, 67, 69]], RE7 = [38, 45, [66, 69, 72]], SOL7 = [43, 38, [65, 67, 71]];
+const HARMONIA = [
+  [DO, DO], [DO, DO], [FA, FA], [FAS, FAS], [DOG, DOG], [LA7, LA7], [RE7, SOL7], [DO, DO],
+  [FA, FA], [FA, FA], [DO, DO], [DO, DO], [RE7, RE7], [RE7, RE7], [SOL7, SOL7], [SOL7, SOL7],
 ];
-const LINHA_BAIXO = [0, 0, 12, 0, 0, 12, 0, 7];          // em colcheias, somado a nota do compasso
+const MELODIA = [
+  [76, 79, _, 76, 72, _, 76, _],
+  [79, _, 81, 79, 76, _, _, _],
+  [77, 81, _, 77, 72, _, 77, _],
+  [81, _, 78, 81, 84, _, _, _],
+  [79, _, 76, 79, 84, _, 83, 81],
+  [79, _, 76, 73, _, 76, 79, _],
+  [78, 81, 86, _, 83, 79, 77, 74],
+  [72, _, 76, 79, 84, _, _, _],
+  [81, _, 81, 79, 77, _, 81, _],
+  [84, _, 81, _, 77, _, _, _],
+  [79, _, 79, 77, 76, _, 79, _],
+  [84, _, 79, _, 76, _, _, _],
+  [78, _, 81, 78, 74, _, 78, _],
+  [81, 84, _, 81, 78, _, 74, _],
+  [79, 83, 86, 89, 86, 83, 79, 77],
+  [74, _, _, _, _, _, _, _],
+];
 
 export class Som {
   constructor() {
@@ -38,36 +52,71 @@ export class Som {
     comp.connect(ctx.destination);
     this.mestre = this.ganho(0.9, comp);
     this.efeitos = this.ganho(1.0, this.mestre);
-    this.trilha = this.ganho(this.musicaLigada ? 0.42 : 0, this.mestre);
+    this.trilha = this.ganho(this.musicaLigada ? 0.64 : 0, this.mestre);
 
     // ruido branco (2 s) usado em quase tudo
     const buf = this.ruidoBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
-    // motor: duas ondas serrilhadas e uma quadrada uma oitava abaixo, passando por um filtro que abre com o giro
-    this.mFiltro = ctx.createBiquadFilter();
-    this.mFiltro.type = 'lowpass'; this.mFiltro.Q.value = 1.6; this.mFiltro.frequency.value = 400;
+    // motor: um V8 de mentira. A onda tem os harmonicos de um ciclo inteiro do motor (2 voltas do virabrequim):
+    // os multiplos de 8 sao as explosoes, os de 4 o descompasso entre as bancadas (o "ronco" irregular).
+    // Depois passa por ressonancias FIXAS (escapamento e lataria): o tom sobe com o giro, o "corpo" do som nao.
+    const NH = 64, re = new Float32Array(NH + 1), im = new Float32Array(NH + 1);
+    for (let k = 1; k <= NH; k++) {
+      let a = 0.05 / k ** 0.6;
+      if (k % 4 === 0) a += 0.5 / (k / 4) ** 1.2;
+      if (k % 8 === 0) a += 0.45 / (k / 8);
+      const fase = k * k * 0.61;
+      re[k] = a * Math.cos(fase); im[k] = a * Math.sin(fase);
+    }
+    const onda = ctx.createPeriodicWave(re, im);
     this.mGanho = this.ganho(0, this.efeitos);
-    const curva = new Float32Array(257);
-    for (let i = 0; i < 257; i++) { const x = (i - 128) / 128; curva[i] = Math.tanh(2.4 * x); }
+    this.mCorte = this.ganho(1, this.mGanho);                 // corta um instante na troca de marcha
+    this.mFiltro = ctx.createBiquadFilter();
+    this.mFiltro.type = 'lowpass'; this.mFiltro.Q.value = 0.7; this.mFiltro.frequency.value = 500;
+    this.mFiltro.connect(this.mCorte);
+    let saida = this.mFiltro;
+    for (const [f, q, db] of [[1150, 1.2, 4], [340, 1.4, 6], [96, 1.0, 8]]) {
+      const p = ctx.createBiquadFilter();
+      p.type = 'peaking'; p.frequency.value = f; p.Q.value = q; p.gain.value = db;
+      p.connect(saida); saida = p;
+    }
+    const curva = new Float32Array(513);
+    for (let i = 0; i < 513; i++) { const x = (i - 256) / 256; curva[i] = Math.tanh(2.6 * x + 0.35) - Math.tanh(0.35); }   // torta: da harmonicos pares
     const dist = ctx.createWaveShaper();
-    dist.curve = curva;
-    dist.connect(this.mFiltro); this.mFiltro.connect(this.mGanho);
-    this.mOsc = [['sawtooth', 1, 0.5], ['sawtooth', 2.01, 0.2], ['square', 0.5, 0.42]].map(([tipo, mult, g]) => {
+    dist.curve = curva; dist.oversample = '2x';
+    dist.connect(saida);
+    this.mPre = this.ganho(0.5, dist);                        // quanto mais pe no acelerador, mais rasgado
+    this.mOsc = [[1, 0.62], [1.007, 0.38]].map(([mult, g]) => {
       const o = ctx.createOscillator();
-      o.type = tipo; o.frequency.value = 50 * mult;
-      o.connect(this.ganho(g, dist));
+      o.setPeriodicWave(onda); o.frequency.value = 7 * mult;
+      o.connect(this.ganho(g, this.mPre));
       o.start();
       return { o, mult };
     });
-    // tremido do motor (da o "ronco")
-    const lfo = this.mLfo = ctx.createOscillator();
-    lfo.type = 'sawtooth'; lfo.frequency.value = 25;
-    const lg = this.ganho(0.25, this.mGanho.gain);
-    lfo.connect(lg); lfo.start();
-    this.mRonco = lg;
-    this.giro = 0.15;
+    // o grave do escapamento, direto (sem distorcer)
+    this.mSub = ctx.createOscillator();
+    this.mSub.type = 'sine'; this.mSub.frequency.value = 28;
+    this.mSubG = this.ganho(0.2, this.mCorte);
+    this.mSub.connect(this.mSubG); this.mSub.start();
+    // o sopro do escapamento: ruido que pulsa junto com as explosoes
+    const er = this.laco();
+    this.eFiltro = ctx.createBiquadFilter();
+    this.eFiltro.type = 'bandpass'; this.eFiltro.frequency.value = 300; this.eFiltro.Q.value = 0.7;
+    this.eGanho = this.ganho(0.2, this.mCorte);
+    er.connect(this.eFiltro); this.eFiltro.connect(this.eGanho);
+    this.eMod = ctx.createOscillator();
+    this.eMod.type = 'sawtooth'; this.eMod.frequency.value = 28;
+    this.eProf = this.ganho(0.15, this.eGanho.gain);
+    this.eMod.connect(this.eProf); this.eMod.start();
+    // admissao: chiado de ar quando acelera
+    const ar = this.laco();
+    const arF = ctx.createBiquadFilter();
+    arF.type = 'bandpass'; arF.frequency.value = 2600; arF.Q.value = 0.5;
+    this.aGanho = this.ganho(0, this.efeitos);
+    ar.connect(arF); arF.connect(this.aGanho);
+    this.giro = 0; this.marcha = 0; this.relogio = 0;
 
     // freio / pneu cantando: ruido numa faixa estreita + um apito fino
     const fr = this.laco();
@@ -105,12 +154,12 @@ export class Som {
       o.connect(this.ganho(0.5, bf)); o.start();
     }
 
-    // eco da melodia
+    // eco curtinho da melodia
     this.eco = ctx.createDelay(1);
-    this.eco.delayTime.value = (60 / BPM) * 0.75;
-    const volta = this.ganho(0.32, this.eco);
+    this.eco.delayTime.value = (60 / BPM) * 0.5;
+    const volta = this.ganho(0.22, this.eco);
     this.eco.connect(volta);
-    this.eco.connect(this.ganho(0.5, this.trilha));
+    this.eco.connect(this.ganho(0.35, this.trilha));
 
     this.passoMus = 0;
     this.proximo = ctx.currentTime + 0.15;
@@ -135,22 +184,47 @@ export class Som {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime, va = Math.abs(v);
-    // marchas de mentira: o giro sobe, cai na troca e sobe de novo
-    const trocas = [0, 0.36, 0.7, 1.02];
-    const x = Math.min(1, va / vmax);
-    let m = 0;
-    while (m < 2 && x > trocas[m + 1]) m++;
-    let alvo = 0.14 + 0.86 * ((x - trocas[m] * 0.55) / (trocas[m + 1] - trocas[m] * 0.55));
-    if (va < 0.4) alvo = 0.12 + (acel > 0 ? 0.25 : 0);
-    if (noAr && acel > 0) alvo = 1.05;                               // no ar a roda gira solta
-    this.giro += (Math.min(1.1, alvo) - this.giro) * Math.min(1, dt * (alvo > this.giro ? 5 : 9));
-    const f = 44 + 118 * this.giro;
-    const carga = acel > 0 ? 1 : 0.35;
-    for (const { o, mult } of this.mOsc) o.frequency.setTargetAtTime(f * mult, t, 0.03);
-    this.mLfo.frequency.setTargetAtTime(f * 0.5, t, 0.03);
-    this.mFiltro.frequency.setTargetAtTime(260 + 2300 * this.giro * (0.35 + 0.65 * carga), t, 0.05);
-    this.mGanho.gain.setTargetAtTime(0.085 + 0.11 * carga * (0.5 + 0.5 * this.giro), t, 0.06);
-    this.mRonco.gain.setTargetAtTime(0.03 + 0.05 * carga, t, 0.06);
+    // cinco marchas: o giro sobe, despenca na troca e sobe de novo
+    const T = [0, 0.19, 0.36, 0.55, 0.76, 1.1];
+    const x = Math.min(1.05, va / vmax);
+    let m = this.marcha;
+    while (m < 4 && x > T[m + 1]) m++;
+    while (m > 0 && x < T[m] - 0.035) m--;
+    if (m > this.marcha && va > 1 && !noAr) {            // subiu a marcha: o motor alivia um instante
+      this.mCorte.gain.cancelScheduledValues(t);
+      this.mCorte.gain.setValueAtTime(0.4, t);
+      this.mCorte.gain.linearRampToValueAtTime(1, t + 0.17);
+      this.estalo(t + 0.02, 0.1, 500);
+    }
+    const trocou = m !== this.marcha;
+    this.marcha = m;
+    const pe = m === 0 ? 0 : 0.42;
+    let alvo = pe + (0.97 - pe) * (x - T[m]) / (T[m + 1] - T[m]);
+    if (acel > 0) alvo += 0.05;                             // puxando, o giro adianta um pouco
+    if (va < 0.5) alvo = acel !== 0 ? 0.3 : 0;
+    if (noAr && acel > 0) alvo = 1.04;                      // no ar a roda gira solta
+    alvo = Math.max(0, Math.min(1.06, alvo));
+    this.giro += (alvo - this.giro) * Math.min(1, dt * (trocou ? 30 : alvo > this.giro ? 6 : 4));
+    const giro = this.giro, carga = acel > 0 ? 1 : acel < 0 ? 0.25 : 0.12;
+    this.carga = (this.carga || 0) + (carga - (this.carga || 0)) * Math.min(1, dt * 9);
+    const cg = this.carga;
+    // rotacao: 800 a 6200 rpm. O ciclo (duas voltas) e rpm/120; em marcha lenta ele oscila um pouco
+    this.relogio += dt;
+    const treme = 1 + (1 - 0.8 * Math.min(1, giro * 2)) * (0.02 * Math.sin(this.relogio * 27) + 0.012 * Math.sin(this.relogio * 11.3)) + 0.004 * (Math.random() - 0.5);
+    const f0 = (800 + 5400 * giro) / 120 * treme;
+    for (const { o, mult } of this.mOsc) o.frequency.setTargetAtTime(f0 * mult, t, 0.025);
+    this.mSub.frequency.setTargetAtTime(f0 * 4, t, 0.025);
+    this.eMod.frequency.setTargetAtTime(f0 * 4, t, 0.025);
+    this.mPre.gain.setTargetAtTime(0.32 + 0.75 * cg + 0.2 * giro, t, 0.04);
+    this.mFiltro.frequency.setTargetAtTime(420 + 900 * giro + 3600 * cg * (0.35 + 0.65 * giro), t, 0.05);
+    this.mGanho.gain.setTargetAtTime(0.075 + 0.075 * cg * (0.45 + 0.55 * giro) + 0.015 * giro, t, 0.05);
+    this.mSubG.gain.setTargetAtTime(0.3 - 0.16 * giro, t, 0.06);
+    this.eFiltro.frequency.setTargetAtTime(220 + 1100 * giro, t, 0.06);
+    this.eGanho.gain.setTargetAtTime(0.1 + 0.3 * cg, t, 0.05);
+    this.eProf.gain.setTargetAtTime(0.08 + 0.22 * cg, t, 0.05);
+    this.aGanho.gain.setTargetAtTime(0.045 * cg * cg * (0.3 + 0.7 * giro), t, 0.07);
+    // tirou o pe com o giro alto: estalos no escapamento
+    if (acel <= 0 && giro > 0.5 && va > 2 && Math.random() < dt * 7 * giro) this.estalo(t + Math.random() * 0.03, 0.1 + 0.16 * Math.random(), 700 + 900 * Math.random());
     // freio e raspao
     this.fGanho.gain.setTargetAtTime(freio * 0.2, t, 0.04);
     this.fFiltro.frequency.setTargetAtTime(1300 + 900 * x, t, 0.08);
@@ -204,6 +278,20 @@ export class Som {
     o.connect(g); o.start(t); o.stop(t + 0.05);
   }
 
+  /** estalo seco do escapamento */
+  estalo(t, vol, freq) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.ruidoBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.1;
+    const g = this.ganho(0, this.efeitos);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+    src.connect(f); f.connect(g);
+    src.start(t, Math.random() * 1.5, 0.08);
+  }
+
   pouso(forca) { this.batida(forca * 0.9, 'borracha'); }
 
   buzina(liga) {
@@ -215,7 +303,7 @@ export class Som {
   musica(liga = !this.musicaLigada) {
     this.musicaLigada = liga;
     localStorage.setItem('monster-musica', liga ? '1' : '0');
-    if (this.ctx) this.trilha.gain.setTargetAtTime(liga ? 0.42 : 0, this.ctx.currentTime, 0.15);
+    if (this.ctx) this.trilha.gain.setTargetAtTime(liga ? 0.64 : 0, this.ctx.currentTime, 0.15);
     return liga;
   }
 
@@ -223,32 +311,150 @@ export class Som {
   agenda() {
     const ctx = this.ctx;
     if (ctx.state !== 'running') { this.proximo = ctx.currentTime + 0.1; return; }
-    const dur = 60 / BPM / 4;
+    const tempo = 60 / BPM;
     if (this.proximo < ctx.currentTime - 0.3) this.proximo = ctx.currentTime + 0.05;   // a aba ficou parada: nao despeja tudo de uma vez
     while (this.proximo < ctx.currentTime + 0.14) {
-      if (this.musicaLigada) this.toca(this.passoMus, this.proximo, dur);
+      const dur = tempo * (this.passoMus % 2 === 0 ? 2 / 3 : 1 / 3);                   // colcheia pulada
+      if (this.musicaLigada) this.toca(this.passoMus, this.proximo, dur, tempo);
       this.passoMus = (this.passoMus + 1) % 128;
       this.proximo += dur;
     }
   }
 
-  toca(passo, t, dur) {
-    const comp = passo >> 4, i = passo & 15;
-    // bateria
-    if (i % 4 === 0 || (i === 14 && comp % 4 === 3)) this.bumbo(t);
-    if (i === 4 || i === 12) this.caixa(t);
-    if (i % 2 === 0) this.chimbal(t, i % 4 === 2 ? 0.11 : 0.06, i === 14 && comp % 2 === 1 ? 0.16 : 0.035);
-    // baixo em colcheias
-    if (i % 2 === 0) this.nota(t, midi(BAIXO[comp] - 12 + LINHA_BAIXO[i >> 1]), dur * 1.7, 'sawtooth', 0.30, this.trilha, 520);
-    // base: acorde longo e arpejo
-    if (i === 0) for (const n of ACORDE[comp]) this.nota(t, midi(n), dur * 15.5, 'sawtooth', 0.045, this.trilha, 1100, 0.25);
-    this.nota(t, midi(ACORDE[comp][[0, 1, 2, 1][i % 4]] + 12), dur * 0.8, 'triangle', 0.075, this.trilha, 3000);
-    // melodia (com eco)
+  toca(passo, t, dur, tempo = 60 / BPM) {
+    const comp = passo >> 3, i = passo & 7;
+    const [baixo, quinta, pa] = HARMONIA[comp][i >> 2];
+    const virada = comp === 15, parada = virada && i >= 2;        // ultimo compasso: a banda para e o apito sobe
+    // tuba no "um" (1 e 3) e acorde curtinho no "pa" (2 e 4)
+    if (!parada) {
+      if (i === 0 || i === 4) { this.tuba(t, midi(i === 0 ? baixo : quinta), tempo * 0.8); this.bumbo(t); }
+      if (i === 2 || i === 6) {
+        for (const n of pa) this.nota(t, midi(n), tempo * 0.32, 'square', 0.036, this.trilha, 1500, 0.004);
+        this.caixa(t);
+      }
+      if (i === 7 && comp % 2 === 1) this.tuba(t, midi(baixo + 11), tempo * 0.3);   // notinha de passagem
+      // bloquinhos de madeira e prato de leve
+      if (i === 3) this.bloco(t, 1250, 0.2);
+      if (i === 7) this.bloco(t, 880, 0.2);
+      if (i % 2 === 0) this.chimbal(t, i % 4 === 2 ? 0.05 : 0.028, 0.03);
+    }
+    // melodia no xilofone; no refrao (2a metade) um kazoo dobra uma oitava abaixo
     const m = MELODIA[comp][i];
     if (m !== null) {
-      this.nota(t, midi(m), dur * 1.8, 'square', 0.085, this.trilha, 2400);
-      this.nota(t, midi(m) * 1.004, dur * 1.8, 'sawtooth', 0.05, this.eco, 2000);
+      this.xilofone(t, midi(m), 0.2);
+      if (comp >= 8 && !virada) this.kazoo(t, midi(m - 12), dur * 0.9);
     }
+    // viradas
+    if (comp === 7 && i === 6) this.mola(t);
+    if (virada && i === 2) this.apito(t, tempo * 2.6);
+    if (virada && i === 2) for (let k = 0; k < 6; k++) this.bloco(t + k * tempo * 0.42, 700 + 140 * k, 0.16);
+    if (virada && i === 7) { this.bumbo(t); this.barulho(t, 'highpass', 5000, 0.22, 0.5); }
+  }
+
+  /** barra de madeira: a nota, o harmonico fino que some logo e o toc da baqueta */
+  xilofone(t, freq, vol) {
+    const ctx = this.ctx;
+    for (const [mult, v, dec] of [[1, 1, 0.34], [3.93, 0.3, 0.07], [9.2, 0.1, 0.03]]) {
+      const o = ctx.createOscillator();
+      o.type = 'sine'; o.frequency.value = freq * mult;
+      const g = this.ganho(0, this.trilha);
+      g.gain.setValueAtTime(vol * v, t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + dec);
+      o.connect(g); o.start(t); o.stop(t + dec + 0.02);
+      if (mult === 1) g.connect(this.eco);
+    }
+  }
+
+  /** tuba: entra por baixo da nota e "bufa" */
+  tuba(t, freq, dur) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(freq * 0.9, t);
+    o.frequency.exponentialRampToValueAtTime(freq, t + 0.05);
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.Q.value = 1.5;
+    f.frequency.setValueAtTime(freq * 6, t);
+    f.frequency.exponentialRampToValueAtTime(freq * 2.2, t + dur);
+    const g = this.ganho(0, this.trilha);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.36, t + 0.025);
+    g.gain.setValueAtTime(0.3, t + dur * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(f); f.connect(g);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  /** kazoo: onda rasgada, anasalada e tremida */
+  kazoo(t, freq, dur) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth'; o.frequency.value = freq;
+    const vib = ctx.createOscillator();
+    vib.frequency.value = 6.5;
+    const vg = this.ganho(freq * 0.012, o.frequency);
+    vib.connect(vg);
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = 2.2;
+    const g = this.ganho(0, this.trilha);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.085, t + 0.02);
+    g.gain.setValueAtTime(0.085, t + dur * 0.7);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(f); f.connect(g);
+    o.start(t); vib.start(t); o.stop(t + dur + 0.02); vib.stop(t + dur + 0.02);
+  }
+
+  /** bloquinho de madeira */
+  bloco(t, freq, vol) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(freq * 1.25, t);
+    o.frequency.exponentialRampToValueAtTime(freq, t + 0.012);
+    const g = this.ganho(0, this.trilha);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+    o.connect(g); o.start(t); o.stop(t + 0.09);
+  }
+
+  /** apito de embolo subindo */
+  apito(t, dur) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(520, t);
+    o.frequency.exponentialRampToValueAtTime(2100, t + dur);
+    const vib = ctx.createOscillator();
+    vib.frequency.value = 7;
+    const vg = this.ganho(14, o.frequency);
+    vib.connect(vg);
+    const g = this.ganho(0, this.trilha);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.13, t + 0.05);
+    g.gain.setValueAtTime(0.13, t + dur * 0.85);
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    o.connect(g);
+    o.start(t); vib.start(t); o.stop(t + dur + 0.02); vib.stop(t + dur + 0.02);
+  }
+
+  /** mola: "boing" */
+  mola(t) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(190, t);
+    o.frequency.exponentialRampToValueAtTime(95, t + 0.5);
+    const vib = ctx.createOscillator();
+    vib.frequency.setValueAtTime(34, t);
+    vib.frequency.exponentialRampToValueAtTime(12, t + 0.5);
+    const vg = this.ganho(55, o.frequency);
+    vib.connect(vg);
+    const g = this.ganho(0, this.trilha);
+    g.gain.setValueAtTime(0.2, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+    o.connect(g);
+    o.start(t); vib.start(t); o.stop(t + 0.6); vib.stop(t + 0.6);
   }
 
   nota(t, freq, dur, tipo, vol, destino, corte, ataque = 0.006) {
@@ -273,8 +479,8 @@ export class Som {
     o.frequency.setValueAtTime(155, t);
     o.frequency.exponentialRampToValueAtTime(44, t + 0.11);
     const g = this.ganho(0, this.trilha);
-    g.gain.setValueAtTime(0.85, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+    g.gain.setValueAtTime(0.5, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
     o.connect(g); o.start(t); o.stop(t + 0.26);
   }
 
@@ -291,8 +497,7 @@ export class Som {
   }
 
   caixa(t) {
-    this.barulho(t, 'highpass', 1400, 0.3, 0.15);
-    this.nota(t, 190, 0.09, 'triangle', 0.22, this.trilha, 900);
+    this.barulho(t, 'highpass', 2200, 0.12, 0.07);        // vassourinha
   }
 
   chimbal(t, vol, dur) { this.barulho(t, 'highpass', 7500, vol, dur); }

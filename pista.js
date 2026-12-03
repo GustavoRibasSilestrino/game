@@ -6,12 +6,16 @@ import * as THREE from 'three';
 const lerp = (a, b, t) => a + (b - a) * Math.min(1, Math.max(0, t));
 const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 
+/** os brinquedos soltos em cima da pista entram menores, do tamanho dos carrinhos */
+const ESC_OBST = 0.62;
 /** quanto cada brinquedo solto ocupa e pesa (r = raio, h = altura, peso = quanto freia o carro) */
 const PROP = {
-  Cone: { r: 0.40, h: 1.05, peso: 0.05, som: 'plastico' },
-  Pneus: { r: 0.58, h: 1.38, peso: 0.20, som: 'borracha' },
-  Barreira: { r: 0.80, h: 0.87, peso: 0.30, som: 'bloco' },
+  Cone: { r: 0.40 * ESC_OBST, h: 1.05 * ESC_OBST, peso: 0.05, som: 'plastico' },
+  Pneus: { r: 0.58 * ESC_OBST, h: 1.38 * ESC_OBST, peso: 0.20, som: 'borracha' },
+  Barreira: { r: 0.80 * ESC_OBST, h: 0.87 * ESC_OBST, peso: 0.30, som: 'bloco' },
 };
+/** meia largura do carrinho: os limites de lado sao para o MEIO dele */
+const CARRO = 0.66;
 
 export async function carregarPista({ loader, scene, visual, aviso }) {
   const D = await (await fetch('assets/pista/circuito.json')).json();
@@ -38,12 +42,13 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   };
 
   const M = D.medidas, K = D.escala;
-  const { NIVEL, RC, ZEB, MURO, L_RAMPA, H_RAMPA, L_PONTE, H_PONTE, R_LOOP, LOOP_ZC, LOOP_X } = M;
+  const { NIVEL, RC, ZEB, MURO, L_RAMPA, H_RAMPA, L_PONTE, H_PONTE, R_LOOP, LOOP_ZC, LOOP_X, Y_ALTO, R1_PAR, R2_PAR, L_PAREDE, S_PAREDE } = M;
   const hRampa = (s) => NIVEL + H_RAMPA * limita(s / L_RAMPA, 0, 1) ** 1.7;
   const hPonte = (s) => NIVEL + H_PONTE * (1 - Math.cos(2 * Math.PI * limita(s / L_PONTE, 0, 1))) / 2;
 
   // ------------------------------------------------------------ perguntas da fisica
-  const pecas = D.pecas.map((p) => ({ ...p, cs: Math.cos(p.giro), sn: Math.sin(p.giro), curva: p.ang > 0 }));
+  // trilho = pista em pe na parede (Sobe e Desce): ali o carro anda preso, como no loop
+  const pecas = D.pecas.map((p) => ({ ...p, cs: Math.cos(p.giro), sn: Math.sin(p.giro), curva: p.ang > 0, trilho: p.tipo === 'Sobe' || p.tipo === 'Desce' }));
   const N = pecas.length;
   const cum = [];
   let total = 0;
@@ -77,14 +82,27 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     }
     return -1;
   }
-  /** altura do chao: asfalto da peca (rampa e ponte sobem) ou a grama */
+  // fora da pista: a grama, ou o assoalho do quarto (por onde a pista passa la no alto)
+  const quarto = D.casa.quarto;
+  const fora = (x, z) => (x > quarto.x0 * K && x < quarto.x1 * K && z > quarto.z0 * K && z < quarto.z1 * K ? quarto.y0 * K : 0);
+  /** altura do asfalto da peca i no ponto que acha() deixou em Q */
+  function chao(i) {
+    const p = pecas[i], t = p.tipo;
+    if (t === 'Rampa') return p.y + (Math.abs(Q.d) <= ZEB ? hRampa(Q.s) : NIVEL);
+    if (t === 'Ponte') return p.y + (Math.abs(Q.d) <= ZEB ? hPonte(Q.s) : NIVEL);
+    if (p.trilho) {                                   // so as duas pontas deitadas (o meio e em pe)
+      const zl = limita(t === 'Desce' ? L_PAREDE - Q.s : Q.s, 0, L_PAREDE);
+      if (zl < R1_PAR * 0.75) return NIVEL + R1_PAR - Math.sqrt(R1_PAR * R1_PAR - zl * zl);
+      const k = R1_PAR + R2_PAR - zl;
+      return NIVEL + Y_ALTO - R2_PAR + Math.sqrt(Math.max(0, R2_PAR * R2_PAR - k * k));
+    }
+    return p.y + NIVEL;
+  }
+  /** altura do chao: asfalto da peca (rampa e ponte sobem) ou o que houver fora da pista */
   function altura(x, z) {
     const i = acha(x, z, P.foco, 2);
-    if (i < 0 || Math.abs(Q.d) > MURO) return 0;
-    const t = pecas[i].tipo;
-    if (t === 'Rampa') return Math.abs(Q.d) <= ZEB ? hRampa(Q.s) : NIVEL;
-    if (t === 'Ponte') return Math.abs(Q.d) <= ZEB ? hPonte(Q.s) : NIVEL;
-    return NIVEL;
+    if (i < 0 || Math.abs(Q.d) > MURO) return fora(x, z);
+    return chao(i);
   }
   /** rumo da pista no ponto s da peca i */
   const tang = (i, s) => { const p = pecas[i]; return p.giro + (p.curva ? (p.esp ? -1 : 1) * s / RC : 0); };
@@ -105,8 +123,8 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     return PT;
   }
   // ate onde o meio do carro pode ir de lado: muro de blocos, guarda-corpo da rampa e da ponte, funil do loop
-  const LIVRE = 2.75;
-  const meia = (t) => (t === 'Rampa' ? 2.2 : t === 'Ponte' ? 2.4 : LIVRE);
+  const LIVRE = ZEB - CARRO - 0.09, FAIXA = 0.6;
+  const meia = (t) => (t === 'Rampa' || t === 'Ponte' || t === 'Sobe' || t === 'Desce' ? 3.55 - CARRO - 0.05 : LIVRE);
   function limites(i, s) {
     const p = pecas[i];
     let m = meia(p.tipo);
@@ -115,9 +133,9 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     LIM.min = -m; LIM.max = m;
     if (p.tipo === 'Loop') {
       if (s < 0.5 || s >= LOOP_ZC + 5.2) return LIM;
-      if (s < 4.5) { const t = (s - 0.5) / 4; LIM.min = lerp(-LIVRE, 1.75, t); LIM.max = lerp(LIVRE, 2.15, t); }
-      else if (s < LOOP_ZC) { LIM.min = 1.75; LIM.max = 2.15; }       // a faixa que entra no loop
-      else { LIM.min = -LIVRE; LIM.max = -1.0; }                      // saiu: o arco do loop esta a esquerda
+      if (s < 4.5) { const t = (s - 0.5) / 4; LIM.min = lerp(-LIVRE, LOOP_X - FAIXA, t); LIM.max = lerp(LIVRE, LOOP_X + FAIXA, t); }
+      else if (s < LOOP_ZC) { LIM.min = LOOP_X - FAIXA; LIM.max = LOOP_X + FAIXA; }       // a faixa que entra no loop
+      else { LIM.min = -LIVRE; LIM.max = LOOP_X - 1.9 - CARRO - 0.05; }                    // saiu: o arco do loop esta a esquerda
     }
     return LIM;
   }
@@ -136,6 +154,25 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     pos.set(p.x + lC.x, lC.y, p.z + lC.z);
     quat.setFromRotationMatrix(lM.makeBasis(lN, lU, lT));
   }
+  /**
+   * ponto e eixos do carro na pista da parede (s de 0 a S_PAREDE, e = lado), ja no mundo.
+   * Devolve o quanto o caminho sobe ali (1 = em pe subindo, -1 = em pe descendo): e o que a gravidade puxa.
+   */
+  const A1 = R1_PAR * Math.PI / 2, LV = Y_ALTO - R1_PAR - R2_PAR;
+  function trilho(i, s, e, pos, quat) {
+    const p = pecas[i], desce = p.tipo === 'Desce';
+    const u = limita(desce ? S_PAREDE - s : s, 0, S_PAREDE);
+    let z, y, tz, ty;
+    if (u < A1) { const t = u / R1_PAR; z = R1_PAR * Math.sin(t); y = NIVEL + R1_PAR * (1 - Math.cos(t)); tz = Math.cos(t); ty = Math.sin(t); }
+    else if (u < A1 + LV) { z = R1_PAR; y = NIVEL + R1_PAR + (u - A1); tz = 0; ty = 1; }
+    else { const t = (u - A1 - LV) / R2_PAR; z = R1_PAR + R2_PAR - R2_PAR * Math.cos(t); y = NIVEL + Y_ALTO - R2_PAR + R2_PAR * Math.sin(t); tz = Math.sin(t); ty = Math.cos(t); }
+    if (desce) { z = L_PAREDE - z; ty = -ty; }
+    lC.set(e, y, z); lT.set(0, ty, tz); lN.set(1, 0, 0); lU.set(0, tz, -ty);
+    for (const v of [lC, lT, lU, lN]) v.applyAxisAngle(eixoY, p.giro);
+    pos.set(p.x + lC.x, lC.y, p.z + lC.z);
+    quat.setFromRotationMatrix(lM.makeBasis(lN, lU, lT));
+    return ty;
+  }
 
   // -------------------------------------------------------------------- montagem
   const raiz = new THREE.Group();
@@ -143,13 +180,13 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   scene.add(raiz);
   const P = {
     D, K, M, pecas, cum, total, Q, LIM, PT, foco: 0, raiz,
-    acha, altura, tang, ponto, limites, loop,
+    acha, altura, tang, ponto, limites, loop, trilho,
     largada: D.largada, uLinha: cum[D.linha.peca] + D.linha.s,
   };
 
   for (const p of pecas) {
-    const o = modelo(gPecas, 'SM_Pista_' + p.tipo + (p.cor ? '_' + p.cor : '')).clone();
-    o.position.set(p.x, 0, p.z);
+    const o = modelo(gPecas, 'SM_Pista_' + p.modelo).clone();
+    o.position.set(p.x, p.trilho ? 0 : p.y, p.z);
     o.rotation.y = p.giro;
     if (p.esp) o.scale.x = -1;
     raiz.add(o);
@@ -188,17 +225,25 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   for (const [nome, x, z, giro, esp] of D.acessorios) {
     const o = modelo(gAcess, 'SM_' + nome).clone();
     const i = acha(x, z, 0);
-    o.position.set(x, i >= 0 && Math.abs(Q.d) <= ZEB ? NIVEL : 0, z);
+    o.position.set(x, i >= 0 && Math.abs(Q.d) <= ZEB ? pecas[i].y + NIVEL : 0, z);
     o.rotation.y = giro;
     if (esp) o.scale.x = -1;
     raiz.add(o);
   }
+  // pilares de blocos que seguram a pista elevada dentro do quarto
+  for (const [nome, x, y, z, giro] of D.extras || []) {
+    const o = modelo(gPecas, 'SM_Pista_' + nome).clone();
+    o.position.set(x, y, z);
+    o.rotation.y = giro;
+    raiz.add(o);
+  }
 
   // brinquedos soltos em cima da pista: o carro derruba
-  const obst = D.obstaculos.map(([nome, x, z, giro]) => {
+  const obst = D.obstaculos.map(([nome, x, z, giro, y]) => {
     const obj = modelo(gAcess, 'SM_' + nome).clone();
+    obj.scale.setScalar(ESC_OBST);
     raiz.add(obj);
-    return { nome, obj, cfg: PROP[nome] || PROP.Cone, casa: [x, NIVEL, z, giro], x, y: NIVEL, z, vx: 0, vy: 0, vz: 0, w: new THREE.Vector3(), solto: false };
+    return { nome, obj, cfg: PROP[nome] || PROP.Cone, casa: [x, y, z, giro], x, y, z, vx: 0, vy: 0, vz: 0, w: new THREE.Vector3(), solto: false };
   });
   function reiniciaObst() {
     for (const o of obst) {
@@ -218,7 +263,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     const sn = Math.sin(c.psi), cs = Math.cos(c.psi);
     for (const o of obst) {
       const r = o.cfg.r;
-      if (!c.loop && yCarro < o.y + o.cfg.h) {
+      if (yCarro < o.y + o.cfg.h && yCarro + 3 > o.y) {
         const dx = o.x - c.x, dz = o.z - c.z;
         if (Math.abs(dx) < 6 && Math.abs(dz) < 6) {
           const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
@@ -251,12 +296,12 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
       o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
       // muro de blocos: bate e volta
       const i = acha(o.x, o.z, P.foco, 4);
-      let chao = 0;
-      if (i >= 0 && Math.abs(Q.d) <= MURO) {
-        const t = pecas[i].tipo;
-        chao = t === 'Rampa' ? hRampa(Q.s) : t === 'Ponte' ? hPonte(Q.s) : NIVEL;
+      let piso = fora(o.x, o.z);
+      // so vale a pista que esta na altura dele (um cone que caiu no assoalho fica la, debaixo da pista elevada)
+      if (i >= 0 && Math.abs(Q.d) <= MURO && !pecas[i].trilho && o.y > chao(i) - 0.5) {
+        piso = chao(i);
         const sobra = Math.abs(Q.d) - (ZEB - r);
-        if (sobra > 0 && o.y < 1.6) {
+        if (sobra > 0 && o.y < piso + 1.4) {
           const lado = Math.sign(Q.d), a = tang(i, Q.s), ca = Math.cos(a), sa = Math.sin(a);
           o.x -= lado * sobra * ca; o.z += lado * sobra * sa;
           const vl = o.vx * ca - o.vz * sa;
@@ -269,7 +314,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
       // no chao: quica, perde velocidade e se ajeita em pe ou deitado
       up.set(0, 1, 0).applyQuaternion(o.obj.quaternion);
       const deitado = up.y < 0.62;
-      const apoio = chao + (deitado ? r * 0.85 : 0);
+      const apoio = piso + (deitado ? r * 0.85 : 0);
       if (o.y <= apoio) {
         o.y = apoio;
         if (o.vy < -3) { if (o.vy < -7) bater(-o.vy * 0.35, o.cfg.som); o.vy = -o.vy * 0.3; } else o.vy = 0;
@@ -306,8 +351,22 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
       casa.add(im);
     }
   }
+  // cerca de madeira em volta do terreno: um modulo repetido (esticado um tiquinho para fechar certo) e os moures do portao
+  for (const [nome, lista] of [['SM_Cerca', D.casa.cerca.modulos], ['SM_Cerca_Poste', D.casa.cerca.postes]]) {
+    for (const pt of partes(modelo(gCasa, nome))) {
+      const im = new THREE.InstancedMesh(pt.geo, pt.mat, lista.length);
+      lista.forEach(([x, z, giro, estica = 1], i) => {
+        im.setMatrixAt(i, mx.compose(v.set(x, 0, z), q.setFromAxisAngle(eixoY, giro), esc.set(estica, 1, 1)).multiply(pt.mx));
+      });
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+      im.castShadow = im.receiveShadow = true;
+      casa.add(im);
+    }
+  }
   casa.add(modelo(gCasa, 'SM_Casa'), modelo(gCasa, 'SM_Gramado'));
   P.casa = casa;
+  if (visual.quarto) visual.quarto(quarto, K);          // lampada, abajur e o sol entrando pela janela
 
   // fumaca da chamine: bolas macias que sobem, crescem, entortam com o vento e somem
   {
@@ -321,7 +380,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     tex.colorSpace = THREE.SRGBColorSpace;
     const [bx, by, bz] = D.casa.chamine.map((n) => n * K);
     const puffs = [];
-    const QTD = 30;
+    const QTD = 30, F = K / 6;
     for (let i = 0; i < QTD; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0, color: 0xf2f3f7 }));
       sp.userData = { t: i / QTD, fase: Math.random() * 6.28, lado: (Math.random() - 0.5) * 2 };
@@ -334,11 +393,11 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
         const d = sp.userData;
         d.t += dt / 11;
         if (d.t >= 1) { d.t -= 1; d.fase = Math.random() * 6.28; d.lado = (Math.random() - 0.5) * 2; }
-        const t = d.t, sobe = t * 62;
-        const vento = 34 * t ** 1.6;
-        sp.position.set(bx + vento * 0.9 + Math.sin(d.fase + t * 7) * (1 + 5 * t) + d.lado * 6 * t,
-          by + sobe, bz - vento * 0.35 + Math.cos(d.fase * 1.7 + t * 5) * (1 + 4 * t));
-        sp.scale.setScalar(5 + 30 * t ** 0.8);
+        const t = d.t, sobe = t * 62 * F;
+        const vento = 34 * F * t ** 1.6;
+        sp.position.set(bx + vento * 0.9 + F * (Math.sin(d.fase + t * 7) * (1 + 5 * t) + d.lado * 6 * t),
+          by + sobe, bz - vento * 0.35 + F * Math.cos(d.fase * 1.7 + t * 5) * (1 + 4 * t));
+        sp.scale.setScalar(F * (5 + 30 * t ** 0.8));
         sp.material.opacity = Math.min(1, t / 0.06) * (1 - t) ** 1.5 * 0.62;
         sp.material.rotation = d.fase + t * 1.2 * d.lado;
       }
