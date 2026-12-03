@@ -113,7 +113,7 @@ const RECEITAS = [
 const AG = {
   uAgT: { value: 0 }, uAgY: { value: 0 }, uAgLiga: { value: 0 },
   uAgFluxo: { value: new THREE.Vector2(0, 1) }, uAgVel: { value: 2 },
-  uAgAbs: { value: new THREE.Vector3(0.070, 0.020, 0.0075) },      // o quanto a agua come de vermelho, verde e azul por unidade
+  uAgAbs: { value: new THREE.Vector3(0.042, 0.011, 0.0048) },      // o quanto a agua come de vermelho, verde e azul por unidade
   uAgCor: { value: new THREE.Color().setRGB(0.010, 0.16, 0.40) },  // a cor da propria agua (a luz espalhada nela): azul vivo
   uAgSol: { value: new THREE.Color().setRGB(1.0, 0.95, 0.80) },
   // o tunel de vidro: reta (x0, z0) -> (x1, z1), raio do tubo e a altura do tabuleiro em 48 pontos dela
@@ -239,7 +239,7 @@ function aguaMaterial(mapaTex, ret) {
         float agEsp = (1.0 - smoothstep(0.05, 0.85, agProf)) * smoothstep(0.35, 0.75, agN2(agE) * 0.6 + agN2(agE * 2.7) * 0.4 + 0.25 * (1.0 - smoothstep(0.0, 0.4, agProf)));
         vec3 agCorpo = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
         vec3 agBrilho = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
-        float agA = mix(0.16, 0.88, agFres) * mix(0.35, 1.0, smoothstep(0.3, 6.0, agProf));
+        float agA = mix(0.07, 0.86, agFres) * mix(0.3, 1.0, smoothstep(0.3, 6.0, agProf));
         // a luz que as ondinhas juntam aparece de leve na propria superficie, no raso
         float agCa = agCaustica(vAgW.xz * 0.11 - uAgFluxo * uAgT * uAgVel * 0.015, uAgT * 0.5) * (1.0 - smoothstep(0.5, 5.0, agProf));
         agBrilho += uAgSol * agCa * 0.05;

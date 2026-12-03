@@ -52,14 +52,15 @@ Uma volta de 1404 unidades (uns 65 s), bem mais difícil que a primeira:
 - o **túnel de vidro no fundo do rio**: a pista mergulha 10 unidades abaixo da água, passa por baixo dos corais e
   dos peixes e sobe de volta.
 
-Meio-fio vermelho e branco corrido dos dois lados (sem vão). Pelo caminho há cones, pneus, barris, caixotes e uma
+Rampas de salto no topo do morro, na margem e no alto da ponte: o carro voa alto e cai longe. Dentro do túnel o
+som fica abafado (motor, batidas e a música), como debaixo d'água. Meio-fio vermelho e branco corrido dos dois lados (sem vão). Pelo caminho há cones, pneus, barris, caixotes e uma
 barreira: **os caixotes quebram em tábuas** e **os pneus saem voando**. Bater forte na beirada joga o carro de volta
 (quica, a carroceria chacoalha, voam lascas). A gravidade é pesada: no alto dos morros e na subida os pneus seguram
 menos e o carro sai de frente nas curvas. O minimapa no canto mostra a pista (o túnel em azul, a casa em marrom),
 a chegada e o carro.
 
 Em volta: árvores redondas de copa fofa, moitas com flores roxas, capim, pedras com musgo, palmeirais, aguapés e
-vitórias-régias com flor na água azul, uma cachoeira na margem esquerda (de frente para a reta da ponte), a mata
+vitórias-régias com flor na água azul, uma cachoeira na margem esquerda (de frente para a reta da ponte), descendo de uma montanha com um riacho no alto, com a água correndo, névoa subindo e ondas abrindo no rio, a mata
 fechada até o horizonte e a serra azulada lá longe. Sol da tarde forte e baixo, cores bem saturadas, e o sol entra
 em fachos com poeira pelas frestas da parede da casa.
 

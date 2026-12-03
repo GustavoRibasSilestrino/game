@@ -170,10 +170,10 @@ export class Rivais {
       const chao = P.alturaU(r.u), chaoAnt = P.alturaU(r.u - du);
       if (!r.ar && chao < chaoAnt - du * 0.02 && r.v * r.v * (chaoAnt - chao) / Math.max(du, 1e-3) > 0) {
         const quer = r.v * (chao - chaoAnt) / Math.max(du, 1e-3);          // a velocidade de descer o perfil
-        if (quer < r.vy - 46 * dt * 1.5) r.ar = true;
+        if (quer < r.vy - 24 * dt * 1.5) r.ar = true;
       }
       if (r.ar) {
-        r.vy -= 46 * dt; r.y += r.vy * dt;
+        r.vy -= 24 * dt; r.y += r.vy * dt;
         if (r.y <= chao) { r.y = chao; r.ar = false; }
       } else { r.vy = r.v * (chao - chaoAnt) / Math.max(du, 1e-3); r.y = chao; }
       // voltas (a linha de chegada)

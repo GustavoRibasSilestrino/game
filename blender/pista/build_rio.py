@@ -67,11 +67,11 @@ def monta_perfil():
     ZONAS["tunel"] = (t0 + 3.0, t1 - 3.0)
     CHAVES = [(0.0, Y0), (pc["u"] + 1.0, Y0),
               (uf - 3.0, yc), (ub + 3.0, yc), (ub + 17.0, Y0),            # rampa, a casa por dentro e o despenhadeiro de tras
-              (330.0, Y0), (372.0, 7.0), (398.0, 12.0), (411.0, 8.6),     # subida em curva, o topo do morro e o tombo
+              (330.0, Y0), (372.0, 7.0), (386.0, 9.6), (399.0, 12.6, "l"), (402.0, 10.6), (411.0, 8.6),   # subida em curva, a rampa no topo e o tombo
               (492.0, 8.6), (549.0, 8.6), (575.0, Y0),                    # o S e o grampo la em cima e a descida brava
-              (719.0, Y0), (752.0, 6.2), (758.0, 6.2), (773.0, Y0),       # o salto do morro da margem
-              (800.0, Y0), (838.0, 5.0), (868.0, Y0),
-              (935.0, Y0), (988.0, 9.0), (998.0, 9.0), (1030.0, Y0),     # a ponte da reta da frente
+              (722.0, Y0), (726.0, Y0 + 0.4), (750.0, 7.6, "l"), (752.5, 6.0), (775.0, Y0),     # a rampa de salto da margem
+              (800.0, Y0), (812.0, 1.0 + Y0), (834.0, 5.6, "l"), (836.0, 4.3), (868.0, Y0),
+              (935.0, Y0), (948.0, 1.2 + Y0), (984.0, 10.2, "l"), (987.0, 8.6), (1000.0, 8.2), (1030.0, Y0),   # a ponte com rampa no alto
               (1045.0, Y0), (1060.0, 4.4), (1075.0, Y0),
               (t0 + 2.0, Y0), (t0 + 50.0, YT), (t1 - 50.0, YT), (t1 - 2.0, Y0)]   # mergulho no tunel e a volta
     ONDAS = [(617.0, 677.0, 4, 0.75)]               # costelas da volta pela margem
@@ -94,10 +94,12 @@ def perfil_y(u):
     u %= TOTAL
     ch = CHAVES + [(TOTAL, Y0)]
     y = Y0
-    for (a, ha), (b, hb) in zip(ch, ch[1:]):
+    for ka, kb in zip(ch, ch[1:]):
+        (a, ha), (b, hb) = ka[:2], kb[:2]
         if a <= u < b:
             t = (u - a) / (b - a)
-            y = ha + (hb - ha) * (1 - math.cos(math.pi * t)) / 2
+            # "l" na chave de chegada = rampa reta (de salto): sobe reto ate a boca, sem amaciar no fim
+            y = ha + (hb - ha) * (t if len(kb) > 2 and kb[2] == "l" else (1 - math.cos(math.pi * t)) / 2)
             break
     for u0, u1, n, A in ONDAS:
         if u0 <= u < u1:
@@ -285,10 +287,15 @@ def amarra(M, mt, y0, raio, n=3, x=0.0):
                  (raio - 0.05, yy + 0.06)], mt["corda"], seg=12, M=T(x, 0.0, 0.0))
 
 
+def tampa_redonda(M, m, y, r=0.38):
+    """chapeu redondo de poste: aba arredondada e cupula"""
+    M.torno([(0.0, y), (r * 0.92, y), (r, y + 0.06), (r * 0.97, y + 0.14), (r * 0.78, y + 0.22), (r * 0.45, y + 0.3),
+             (0.0, y + 0.33)], m, seg=20)
+
+
 def m_poste_topo(M, mt, alto=1.0):
-    M.caixa((-0.28, -1.0, -0.28), (0.28, alto, 0.28), mt["cais"][0], r=0.06, seg=2)
-    M.caixa((-0.35, alto, -0.35), (0.35, alto + 0.2, 0.35), mt["laranja"], r=0.07, seg=2)
-    M.caixa((-0.25, alto + 0.2, -0.25), (0.25, alto + 0.28, 0.25), mt["laranja"], r=0.05, seg=2)
+    M.cilindro((0.0, -1.0, 0.0), 0.29, alto + 1.0, mt["cais"][0], seg=18, ch=0.05)
+    tampa_redonda(M, mt["laranja"], alto)
     amarra(M, mt, alto - 0.38, 0.33)
     for y in (-0.55, 0.05):                   # cabecas de parafuso dos dois lados
         for x in (-0.3, 0.3):
@@ -297,11 +304,11 @@ def m_poste_topo(M, mt, alto=1.0):
 
 
 def m_poste_haste(M, mt):
-    M.caixa((-0.28, 0.0, -0.28), (0.28, 1.0, 0.28), mt["cais"][0], r=0.05, seg=1)
+    M.cilindro((0.0, 0.0, 0.0), 0.29, 1.0, mt["cais"][0], seg=16, ch=0.0)
 
 
 def m_amarra(M, mt):
-    M.caixa((-0.31, -0.5, -0.31), (0.31, 0.12, 0.31), mt["lodo"], r=0.05, seg=1)
+    M.cilindro((0.0, -0.5, 0.0), 0.32, 0.62, mt["lodo"], seg=16, ch=0.04)
     amarra(M, mt, 0.24, 0.34)
 
 
@@ -313,9 +320,8 @@ def m_travessa(M, mt):
 
 def m_lampiao(M, mt):
     """poste alto de cais com braco e lampiao aceso pendurado (o braco aponta para -x, para a pista)"""
-    M.caixa((-0.3, -1.0, -0.3), (0.3, 3.7, 0.3), mt["cais"][0], r=0.06, seg=2)
-    M.caixa((-0.37, 3.7, -0.37), (0.37, 3.92, 0.37), mt["laranja"], r=0.07, seg=2)
-    M.caixa((-0.26, 3.92, -0.26), (0.26, 4.0, 0.26), mt["laranja"], r=0.05, seg=2)
+    M.cilindro((0.0, -1.0, 0.0), 0.31, 4.7, mt["cais"][0], seg=18, ch=0.05)
+    tampa_redonda(M, mt["laranja"], 3.7, 0.4)
     amarra(M, mt, 0.62, 0.35)
     bc.viga(M, (-0.25, 3.35, 0.0), (-2.0, 3.35, 0.0), 0.2, 0.22, mt["cais"][2], r=0.05)
     bc.viga(M, (-0.25, 2.45, 0.0), (-1.15, 3.3, 0.0), 0.14, 0.14, mt["cais"][2], cima=(0.0, 0.0, 1.0), r=0.04)
@@ -435,7 +441,7 @@ def m_folha_boiando(M, mt, m):
 
 def bm_pedra(rng, achata=0.7):
     bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
+    bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
     f = [(rng.uniform(1.2, 2.4), rng.uniform(0, 6.3), rng.uniform(0.08, 0.16)) for _ in range(5)]
     for v in bm.verts:
         p = v.co
@@ -599,11 +605,11 @@ def m_palmeira(M, mt, rng, var=0):
     e a coroa de folhas compridas que caem para fora"""
     alto = (15.0, 12.0)[var]
     tr_ = mt["palm_tronco"]
-    M.torno([(0.0, -0.4), (0.95, -0.4), (0.7, 0.8), (0.52, alto * 0.55), (0.6, alto), (0.0, alto + 0.5)], tr_, seg=7,
+    M.torno([(0.0, -0.4), (0.95, -0.4), (0.7, 0.8), (0.52, alto * 0.55), (0.6, alto), (0.0, alto + 0.5)], tr_, seg=14,
             ang0=rng.uniform(0, 1))
     for k in range(9):                        # aneis do tronco (as cicatrizes das folhas velhas)
         y = 1.2 + k * (alto - 2.0) / 9
-        M.torno([(0.5, y - 0.12), (0.66, y), (0.5, y + 0.12)], mt["palm_anel"], seg=7)
+        M.torno([(0.5, y - 0.12), (0.66, y), (0.5, y + 0.12)], mt["palm_anel"], seg=14)
     topo = Vector((0.0, alto + 0.2, 0.0))
     for k in range(8):                        # folhas secas penduradas (a saia marrom)
         a = 2 * math.pi * k / 8 + rng.uniform(-0.2, 0.2)
@@ -688,6 +694,78 @@ def mata_fundo(colecao, mt, rng, perto):
     return nomes
 
 
+# a cachoeira: posicao no mundo e a montanha atras dela (coordenadas locais da cachoeira: +z = a frente, onde a agua cai)
+CACH = {"x": 0.0, "z": 178.0}
+def riacho_y(zl):
+    """altura do riacho no alto da montanha (desce ate a beira do paredao)"""
+    return 21.4 + max(0.0, -10.0 - zl) * 0.21
+
+
+def morro_y(xl, zl):
+    """altura da montanha (local): nada na frente do paredao (+z), um degrau ingreme logo atras dele subindo ate o
+    topo la no fundo, caindo para os lados; o vale do riacho escavado no meio"""
+    def suave(a, b, t):
+        t = max(0.0, min(1.0, (t - a) / (b - a)))
+        return t * t * (3 - 2 * t)
+    if zl > -11.0:
+        return -3.0
+    perfil = 28.0 * suave(-11.0, -22.0, zl) + 36.0 * suave(-22.0, -100.0, zl) - 66.0 * suave(-140.0, -178.0, zl)
+    lado = max(0.0, 1.0 - (xl / 125.0) ** 2) ** 0.55
+    h = -3.0 + (perfil + 3.0) * lado
+    h += (4.0 * math.sin(xl * 0.09 + 1.3) * math.sin(zl * 0.11) + 2.2 * math.sin(xl * 0.21 + zl * 0.17)) * min(1.0, max(0.0, h) / 12.0)
+    if zl < -10.0:
+        fundo = riacho_y(zl) - 0.8
+        h = min(h, fundo + max(0.0, abs(xl) - 5.5) ** 1.25 * 0.9)
+    return h
+
+
+def morro_cachoeira(colecao, mt):
+    """a montanha que fecha a cachoeira por tras (pedra nas encostas, capim no que e plano) e o riacho no alto"""
+    N = mt["nat"]
+    M = Malha()
+    xs = [x * 4.0 for x in range(-31, 32)]
+    zs = [z * 3.0 for z in range(-61, -2)]
+    vs, idx = [], {}
+    for i, z in enumerate(zs):
+        for j, x in enumerate(xs):
+            idx[i, j] = len(vs)
+            vs.append((x, morro_y(x, z), z))
+    grama, pedra = [], []
+    for i in range(len(zs) - 1):
+        for j in range(len(xs) - 1):
+            f = (idx[i, j], idx[i + 1, j], idx[i + 1, j + 1], idx[i, j + 1])
+            a, b, c = Vector(vs[f[0]]), Vector(vs[f[1]]), Vector(vs[f[2]])
+            n = (b - a).cross(c - a).normalized()
+            if max(vs[k][1] for k in f) < -2.5:
+                continue
+            (grama if abs(n.y) > 0.72 else pedra).append(f)
+    M.cru(vs, grama, N["musgo"])
+    M.cru(vs, pedra, N["pedra"][1])
+    M.objeto("SM_Cachoeira_Morro", colecao, vivo=60.0)
+    # o riacho: fita de agua no fundo do vale, com UV correndo no sentido da agua (v = distancia / 20)
+    R = Malha()
+    rv, rf, uv = [], [], []
+    z, k = -160.0, 0
+    while z <= -6.0:
+        y = riacho_y(z) - 0.25
+        rv += [(-6.2, y, z), (6.2, y, z)]
+        if k:
+            rf.append((2 * k - 2, 2 * k, 2 * k + 1, 2 * k - 1))
+        z += 3.0
+        k += 1
+    R.cru(rv, rf, N["agua"])
+    o = R.objeto("SM_Cachoeira_Riacho", colecao, vivo=80.0)
+    me = o.data
+    lay = me.uv_layers.new(name="UVMap")
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            co = me.vertices[me.loops[li].vertex_index].co
+            # (no Blender o y do jogo e o -z... o objeto guarda em coordenadas do Blender: x, -z_jogo, y_jogo)
+            zj = -co.y
+            lay.data[li].uv = (0.5 + co.x / 12.4, (zj + 160.0) / 20.0)
+    return ["SM_Cachoeira_Morro", "SM_Cachoeira_Riacho"]
+
+
 def _copa_barata(M, mats, c, r, h, rng, n=8):
     """copa de longe: cupula facetada de n lados (uns 20 triangulos), cor pela face"""
     a0 = rng.uniform(0, 2 * math.pi)
@@ -714,7 +792,7 @@ def m_coral_galho(M, mt, rng, m, mp):
     """coral de galhos (chifre de veado): galhos que se dividem, com pontas mais claras"""
     def galho(p, d, L, r, nivel):
         q = p + d * L
-        tubo(M, p, q, r, r * 0.78, m, seg=5, ponta=r * 0.95 if nivel == 0 else r * 0.8, mp=mp if nivel == 0 else m)
+        tubo(M, p, q, r, r * 0.78, m, seg=12, ponta=r * 0.95 if nivel == 0 else r * 0.8, mp=mp if nivel == 0 else m)
         if nivel == 0:
             return
         for _ in range(rng.choice((2, 2, 3))):
@@ -748,13 +826,13 @@ def m_coral_leque(M, mt, rng, m, mp):
     """leque-do-mar: rede de galhos finos num plano so"""
     def ramo(p, a, L, r, nivel):
         q = p + Vector((math.cos(a), math.sin(a), 0.0)) * L
-        tubo(M, (p.x, p.y, 0.0), (q.x, q.y, 0.0), r, r * 0.8, m if nivel > 0 else mp, seg=5)
+        tubo(M, (p.x, p.y, 0.0), (q.x, q.y, 0.0), r, r * 0.8, m if nivel > 0 else mp, seg=10, ponta=r * 0.8)
         if nivel == 0:
             return
         abre = rng.uniform(0.28, 0.45)
         for s in (-1, 1):
             ramo(q, a + s * abre + rng.uniform(-0.08, 0.08), L * rng.uniform(0.7, 0.85), r * 0.8, nivel - 1)
-    M.torno([(0.0, -0.2), (0.32, -0.2), (0.22, 0.25), (0.14, 0.45), (0.0, 0.5)], m, seg=10)
+    M.torno([(0.0, -0.2), (0.32, -0.2), (0.22, 0.25), (0.14, 0.45), (0.0, 0.5)], m, seg=18)
     ramo(Vector((0.0, 0.3, 0.0)), math.pi / 2, 1.1, 0.12, 5)
 
 
@@ -766,13 +844,13 @@ def m_coral_tubo(M, mt, rng, m, mi):
         x, z = d * math.cos(a), d * math.sin(a)
         X = T(x, -0.2, z) @ RZ(rng.uniform(-0.25, 0.25)) @ RX(rng.uniform(-0.25, 0.25))
         M.torno([(0.0, 0.0), (r * 0.9, 0.0), (r, h * 0.4), (r * 1.18, h), (r * 0.92, h + 0.02), (r * 0.8, h * 0.55),
-                 (0.0, h * 0.5)], m, seg=14, M=X)
-        M.torno([(r * 0.92 - 0.01, h + 0.01), (r * 0.8, h * 0.55 + 0.01), (0.0, h * 0.5 + 0.01)], mi, seg=14, M=X)
+                 (0.0, h * 0.5)], m, seg=24, M=X)
+        M.torno([(r * 0.92 - 0.01, h + 0.01), (r * 0.8, h * 0.55 + 0.01), (0.0, h * 0.5 + 0.01)], mi, seg=24, M=X)
 
 
 def m_coral_mesa(M, mt, rng, m, m2):
     """coral-mesa: pe curto e um prato largo de borda ondulada"""
-    M.torno([(0.0, -0.2), (0.45, -0.2), (0.3, 0.4), (0.26, 0.9), (0.0, 0.95)], m2, seg=10)
+    M.torno([(0.0, -0.2), (0.45, -0.2), (0.3, 0.4), (0.26, 0.9), (0.0, 0.95)], m2, seg=20)
     n, an = 36, 7
     R = rng.uniform(1.8, 2.3)
     vs, fs = [], []
@@ -794,7 +872,7 @@ def m_coral_mesa(M, mt, rng, m, m2):
 
 
 def m_anemona(M, mt, rng, m, mp):
-    M.torno([(0.0, -0.2), (0.62, -0.2), (0.5, 0.5), (0.58, 0.85), (0.0, 0.9)], mp, seg=14)
+    M.torno([(0.0, -0.2), (0.62, -0.2), (0.5, 0.5), (0.58, 0.85), (0.0, 0.9)], mp, seg=24)
     for i in range(26):
         a = 2 * math.pi * i / 26 + rng.uniform(-0.05, 0.05)
         r0 = rng.uniform(0.15, 0.5)
@@ -803,12 +881,12 @@ def m_anemona(M, mt, rng, m, mp):
         q = p + d1 * rng.uniform(0.35, 0.55)
         d2 = Vector((math.cos(a) * 1.1, 0.6, math.sin(a) * 1.1)).normalized()
         w = q + d2 * rng.uniform(0.35, 0.6)
-        tubo(M, p, q, 0.07, 0.06, m, seg=5)
-        tubo(M, q, w, 0.06, 0.035, m, seg=5, ponta=0.055, mp=mp)
+        tubo(M, p, q, 0.07, 0.06, m, seg=10)
+        tubo(M, q, w, 0.06, 0.035, m, seg=10, ponta=0.055, mp=mp)
 
 
 def m_ourico(M, mt, rng):
-    M.esfera((0.0, 0.1, 0.0), 0.45, mt["ourico"], seg=14, aneis=8, achata=0.8)
+    M.esfera((0.0, 0.1, 0.0), 0.45, mt["ourico"], seg=22, aneis=12, achata=0.8)
     for i in range(46):
         z = rng.uniform(-0.25, 1.0)
         a = rng.uniform(0, 6.28)
@@ -824,7 +902,7 @@ def m_estrela(M, mt, rng, m):
         a = math.pi / 2 + 2 * math.pi * i / 10
         r = 0.85 if i % 2 == 0 else 0.3
         pts.append((r * math.cos(a), r * math.sin(a)))
-    M.prisma(pts, 0.0, 0.14, lambda u, v, w: (u, w, v), m, r=0.05, seg=2)
+    M.prisma(pts, 0.0, 0.16, lambda u, v, w: (u, w, v), m, r=0.07, seg=4)
     for i in range(5):                           # bolinhas no dorso
         a = math.pi / 2 + 2 * math.pi * i / 5
         for t in (0.25, 0.45, 0.62):
@@ -1189,15 +1267,15 @@ def build():
     novo("SM_Folha_Boiando", lambda M: m_folha_boiando(M, mt, mt["outono"][0]), vivo=70.0)
     novo("SM_Folha_Boiando_B", lambda M: m_folha_boiando(M, mt, mt["nenufar"][1]), vivo=70.0)
     for i, (ach, cor) in enumerate(((0.62, 0), (0.8, 1), (0.5, 2))):
-        novo("SM_Pedra_%d" % (i + 1), lambda M, i=i, ach=ach, cor=cor: m_pedra(M, mt, random.Random(40 + i), ach, cor), vivo=70.0)
-    novo("SM_Seixos", lambda M: m_seixos(M, mt, random.Random(12)), vivo=70.0)
+        novo("SM_Pedra_%d" % (i + 1), lambda M, i=i, ach=ach, cor=cor: m_pedra(M, mt, random.Random(40 + i), ach, cor), vivo=85.0)
+    novo("SM_Seixos", lambda M: m_seixos(M, mt, random.Random(12)), vivo=85.0)
     novo("SM_Junco", lambda M: m_junco(M, mt, random.Random(9)), vivo=70.0)
     for v in range(3):                       # arvores low-poly facetadas (sombreamento chapado: vivo baixo)
         novo("SM_Arvore_%d" % (v + 1), lambda M, v=v: m_arvore_lp(M, mt, random.Random(1 + v), v), vivo=4.0)
     novo("SM_Arvore_Ipe_Rosa", lambda M: m_arvore_lp(M, mt, random.Random(11), 0, mt["ipe_rosa"]), vivo=4.0)
     novo("SM_Arvore_Ipe_Amarelo", lambda M: m_arvore_lp(M, mt, random.Random(12), 2, mt["ipe_amar"]), vivo=4.0)
-    novo("SM_Palmeira_1", lambda M: m_palmeira(M, mt, random.Random(13), 0), vivo=30.0)
-    novo("SM_Palmeira_2", lambda M: m_palmeira(M, mt, random.Random(14), 1), vivo=30.0)
+    novo("SM_Palmeira_1", lambda M: m_palmeira(M, mt, random.Random(13), 0), vivo=70.0)
+    novo("SM_Palmeira_2", lambda M: m_palmeira(M, mt, random.Random(14), 1), vivo=70.0)
     novo("SM_Aguape", lambda M: m_aguape(M, mt, random.Random(15)), vivo=50.0)
     # a natureza de desenho animado (arvores redondas, moitas, capim, pedras com musgo, vitorias-regias)
     for nome_, fn_ in bn.modelos(mt):
@@ -1223,8 +1301,8 @@ def build():
         ("SM_Anemona_B", lambda M: m_anemona(M, mt, random.Random(32), cd["verde"], cd["turq"])),
     ]
     for nome, fn in corais:
-        novo(nome, fn, vivo=55.0)
-    novo("SM_Ourico", lambda M: m_ourico(M, mt, random.Random(33)), vivo=55.0)
+        novo(nome, fn, vivo=85.0)
+    novo("SM_Ourico", lambda M: m_ourico(M, mt, random.Random(33)), vivo=85.0)
     novo("SM_Estrela", lambda M: m_estrela(M, mt, random.Random(34), mt["estrela"][0]), vivo=40.0)
     novo("SM_Estrela_B", lambda M: m_estrela(M, mt, random.Random(35), mt["estrela"][1]), vivo=40.0)
     novo("SM_Concha", lambda M: m_concha(M, mt, random.Random(36), mt["concha"][0]), vivo=50.0)
@@ -1240,11 +1318,12 @@ def build():
     trechos.append("SM_Rio_Leito")
     trechos += mata_fundo(c, mt, random.Random(77), perto)
     put = lambda nome, *v: inst.setdefault(nome, []).append([round(float(a), 4) for a in v])
-    for nome_ in bn.cachoeira(c, mt):
+    for nome_ in bn.cachoeira(c, mt) + morro_cachoeira(c, mt):
         tam[nome_] = (31.0, 30.0)
     zc_ = 178.0
     xc_ = margem_e(zc_) - 6.0
-    for nome_ in ("SM_Cachoeira", "SM_Cachoeira_Agua", "SM_Cachoeira_Espuma"):
+    CACH["x"], CACH["z"] = xc_, zc_
+    for nome_ in ("SM_Cachoeira", "SM_Cachoeira_Agua", "SM_Cachoeira_Espuma", "SM_Cachoeira_Morro", "SM_Cachoeira_Riacho"):
         put(nome_, xc_, 0.0, zc_, math.pi / 2)
     # pilares que seguram o tabuleiro do tunel, la no fundo
     for e in est:
@@ -1479,6 +1558,46 @@ def build():
             continue
         # a frente da cachoeira (para o lado da pista) fica livre; atras dela, o mato continua
         inst[nome_] = [q for q in lista_ if not (math.hypot(q[0] - xc_, q[2] - zc_) < 48.0 and q[0] > xc_ - 18.0)]
+    # na montanha da cachoeira: o que caiu nela sobe para a encosta; o que caiu no vale do riacho sai
+    def local_c(x, z):
+        return -(z - CACH["z"]), x - CACH["x"]
+    for nome_, lista_ in inst.items():
+        if nome_.startswith("SM_Cachoeira") or nome_.startswith("SM_Cais") or nome_.startswith("SM_Coral"):
+            continue
+        nova = []
+        for q in lista_:
+            xl, zl = local_c(q[0], q[2])
+            h = morro_y(xl, zl)
+            if h > -2.0:
+                if zl < -4.0 and abs(xl) < 13.0:
+                    continue
+                q = list(q)
+                q[1] = max(q[1], h - 0.6)
+            nova.append(q)
+        inst[nome_] = nova
+    rng_m = random.Random(91)
+    # pedras com musgo cobrindo o degrau de pedra logo atras do paredao (a encosta nao fica lisa)
+    for k in range(70):
+        xl = rng_m.uniform(-118, 118)
+        if abs(xl) < 33.0:
+            continue
+        zl = rng_m.uniform(-24.0, -12.0)
+        h = morro_y(xl, zl)
+        if h < 0.0:
+            continue
+        es = rng_m.uniform(2.6, 5.0)
+        put("SM_Pedra_Musgo_%d" % rng_m.randrange(1, 4), CACH["x"] + zl, h * rng_m.uniform(0.25, 0.9) - 1.0, CACH["z"] - xl,
+            rng_m.uniform(0, 6.28), es, es * rng_m.uniform(0.9, 1.3), es)
+    for _ in range(140):
+        xl, zl = rng_m.uniform(-110, 110), rng_m.uniform(-160, -12)
+        h = morro_y(xl, zl)
+        if h < 4.0 or abs(xl) < 14.0:
+            continue
+        x = CACH["x"] + zl
+        z = CACH["z"] - xl
+        nome_ = rng_m.choice(("SM_Arvore_B", "SM_Arvore_C", "SM_Arvore_C", "SM_Arvore_D", "SM_Moita", "SM_Moita_Flor", "SM_Pedra_Musgo_1"))
+        es = rng_m.uniform(1.4, 2.6) if nome_.startswith("SM_Arvore") else rng_m.uniform(1.6, 3.0)
+        put(nome_, x, h - 0.6, z, rng_m.uniform(0, 6.28), es, es * rng_m.uniform(0.9, 1.15), es)
     # ---- json
     pecas_js = []
     for p in PECAS:

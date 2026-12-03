@@ -491,6 +491,7 @@ function qualidade(q, manual) {
 addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   som.inicia();
+  som.ligaMusica(trilha.el);
   trilha.tenta();
   if (pista && rivais && e.code !== 'Escape') largada();
   if (e.repeat) return;
@@ -503,7 +504,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => teclas.delete(e.code));
 addEventListener('blur', () => teclas.clear());
-addEventListener('pointerdown', () => { som.inicia(); trilha.tenta(); if (pista && rivais && !corrida.pausa) largada(); });
+addEventListener('pointerdown', () => { som.inicia(); som.ligaMusica(trilha.el); trilha.tenta(); if (pista && rivais && !corrida.pausa) largada(); });
 // olhar em volta com o mouse: mexeu, a camera gira em volta do carro; 3 s parado, ela volta para tras dele
 const TOQUE = matchMedia('(pointer: coarse)').matches;
 canvas.addEventListener('click', () => { if (!TOQUE && !TESTE && canvas.requestPointerLock && document.pointerLockElement !== canvas) canvas.requestPointerLock(); });
@@ -543,9 +544,9 @@ const turbo = { carga: 1, ativo: false, vazio: false, forca: 0 };
 const K = 26, AMORT_C = 1.1, AMORT_R = 4.6,   // mola macia; amortecedor frouxo na batida e firme na volta
    I_TH = 0.75, I_PH = 0.30, XS = 0.60, BATENTE = 0.10, CURSO = -0.14;
 const DESLOC = [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4];
-const GRAV = TESTE ? 24 : 46;   // queda das rodas no ar: pesado, o carrinho voa pouco e cai rapido
+const GRAV = TESTE ? 24 : 24;   // gravidade de verdade na escala do carrinho: nos morros e rampas ele voa alto e cai longe
 const LADEIRA = TESTE ? 6.0 : 10.5;   // o quanto a subida segura e a descida empurra
-const ADERE = 38;          // aceleracao de lado que os pneus aguentam no plano (acima disso o carro sai de frente)
+const ADERE = 32;          // aceleracao de lado que os pneus aguentam no plano (acima disso o carro sai de frente)
 const GRAV_LOOP = 4;        // o quanto a subida do loop segura o carro
 const GRAV_PAR = 5;         // e o quanto a parede segura (a pista de brinquedo "gruda" o carrinho)
 const MEIA_PAR = 2.84;      // ate onde o meio do carro vai de lado na pista da parede
@@ -787,7 +788,7 @@ function suspensao(dt, presa) {
         if (queda > alvo + 1e-4) { r.vel -= g * dt; alt = queda; r.ar = true; ar++; }
         else {
           if (r.ar && r.vel < -4 / EC) c.pouso = Math.max(c.pouso, -r.vel * EC);
-          r.vel = Math.min((alvo - r.alt) / dt, 9 / EC);
+          r.vel = Math.min((alvo - r.alt) / dt, 17 / EC);       // a rampa joga a roda para cima (e o carro decola)
           alt = alvo; r.ar = false;
         }
       } else { r.vel = (alvo - r.alt) / dt; alt = alvo; }
@@ -829,6 +830,7 @@ function aplicar() {
     if (!e.no) continue;
     e.e.ctrl.getWorldPosition(va); e.d.ctrl.getWorldPosition(vb);
     e.no.position.copy(va).add(vb).multiplyScalar(0.5);
+    e.no.scale.setScalar(EC);                      // o eixo fica fora do ROOT: tem de encolher junto com o carro (senao a ponta fura a calota)
     vx.copy(va).sub(vb).normalize();
     vy.crossVectors(vz, vx).normalize();
     va.crossVectors(vx, vy);
@@ -1112,4 +1114,4 @@ function quadro(agora) {
 requestAnimationFrame(quadro);
 
 // para depurar pelo console
-window.monster = { get rivais() { return rivais; }, corrida, hud, carro, altura: (x, z) => altura(x, z), reiniciar, teclas, avanca, desenha, volta, som, get pista() { return pista; }, visual, scene, camera, renderer };
+window.monster = { THREE, get rivais() { return rivais; }, corrida, hud, carro, altura: (x, z) => altura(x, z), reiniciar, teclas, avanca, desenha, volta, som, get pista() { return pista; }, visual, scene, camera, renderer };

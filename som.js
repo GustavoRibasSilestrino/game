@@ -21,8 +21,13 @@ export class Som {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.knee.value = 8; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.22;
     comp.connect(ctx.destination);
+    this.comp = comp;
     this.mestre = this.ganho(0.9, comp);
-    this.efeitos = this.ganho(1.0, this.mestre);
+    // abafador: dentro do tunel tudo passa por um filtro que tira o agudo (som de quem esta debaixo d'agua)
+    this.abafa = ctx.createBiquadFilter();
+    this.abafa.type = 'lowpass'; this.abafa.frequency.value = 20000; this.abafa.Q.value = 0.8;
+    this.abafa.connect(this.mestre);
+    this.efeitos = this.ganho(1.0, this.abafa);
     // tudo que e do carro passa por aqui: seco direto, e (quando precisa) mandado pro eco do tunel/casa
     this.carro = ctx.createGain();
     this.seco = this.ganho(1, this.efeitos);
@@ -478,6 +483,18 @@ export class Som {
   /** a musica de fundo foi tirada; fica so pra quem ainda chama */
   musica() { return false; }
 
+  /** liga o elemento <audio> da trilha no mesmo motor de som (para ela tambem ficar abafada no tunel) */
+  ligaMusica(el) {
+    if (!this.ctx || this.musFonte) return;
+    try {
+      this.musFonte = this.ctx.createMediaElementSource(el);
+      this.musFiltro = this.ctx.createBiquadFilter();
+      this.musFiltro.type = 'lowpass'; this.musFiltro.frequency.value = 20000; this.musFiltro.Q.value = 1.2;
+      this.musGanho = this.ganho(1, this.ctx.destination);
+      this.musFonte.connect(this.musFiltro); this.musFiltro.connect(this.musGanho);
+    } catch (e) { this.musFonte = null; }
+  }
+
   /**
    * eco do lugar onde o carro esta: null (ao ar livre), 'tunel' (tunel de vidro embaixo d'agua) ou 'casa' (casa de pedra).
    * Pode chamar todo quadro: so faz algo quando muda.
@@ -493,6 +510,13 @@ export class Som {
     this.envioCasa.gain.setTargetAtTime(tipo === 'casa' ? 0.4 : 0, t, tc);
     this.seco.gain.setTargetAtTime(tipo === 'tunel' ? 0.78 : tipo === 'casa' ? 0.92 : 1, t, tc);
     this.ambFiltro.frequency.setTargetAtTime(tipo === 'tunel' ? 700 : tipo === 'casa' ? 1400 : 16000, t, tc);
+    // abafado de verdade no tunel (motor, batidas e a musica); na casa so um pouquinho
+    this.abafa.frequency.setTargetAtTime(tipo === 'tunel' ? 620 : tipo === 'casa' ? 5200 : 20000, t, 0.25);
+    this.abafa.Q.setTargetAtTime(tipo === 'tunel' ? 2.2 : 0.8, t, 0.25);
+    if (this.musFiltro) {
+      this.musFiltro.frequency.setTargetAtTime(tipo === 'tunel' ? 480 : tipo === 'casa' ? 4500 : 20000, t, 0.25);
+      this.musGanho.gain.setTargetAtTime(tipo === 'tunel' ? 0.85 : 1, t, 0.25);
+    }
     this.ambGanho.gain.setTargetAtTime(tipo === 'tunel' ? 0.6 : tipo === 'casa' ? 0.55 : 1, t, tc);
   }
 

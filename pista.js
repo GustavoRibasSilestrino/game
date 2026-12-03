@@ -304,33 +304,149 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
       m.compose(v.set(x, y, z), q.setFromAxisAngle(eixoY, giro), esc.setScalar(e)).premultiply(ESC_K);
     }, (i) => [lista[i][0] * K, lista[i][1] * K], miudo ? 150 : 280, !miudo);
   }
-  // a cachoeira: a agua desce em fios claros e espuma (shader nos UVs dela: V corre no sentido da queda)
+  // a cachoeira: a agua desce em faixas claras que correm (grandes, para dar para ver de longe) e fios finos por cima;
+  // o riacho no alto da montanha corre do mesmo jeito; na base sobe nevoa, a espuma pulsa e o rio abre ondas em roda
   const tCach = { value: 0 };
+  function aguaCorrendo(nome, queda) {
+    const mat = new THREE.MeshStandardMaterial({ color: 0x6fd6ff, roughness: 0.06, metalness: 0, emissive: 0x2fa8e0,
+      emissiveIntensity: 0.6, side: THREE.DoubleSide, envMapIntensity: 1.3 });
+    mat.name = nome;
+    injeta(mat, 'cachoeira-' + (queda ? 'q' : 'r'), (sh) => {
+      sh.uniforms.uT = tCach;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vCa;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCa = uv;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec2 vCa; uniform float uT;
+        float caH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float caN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(caH(i), caH(i+vec2(1,0)), f.x), mix(caH(i+vec2(0,1)), caH(i+vec2(1,1)), f.x), f.y); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float caV = vCa.y * ${queda ? '5.0' : '1.0'} - uT * ${queda ? '1.9' : '0.9'};
+          // faixas largas (visiveis de longe) + fios finos (de perto)
+          float largo = caN(vec2(vCa.x * 5.0, caV * 1.3));
+          float fios = caN(vec2(vCa.x * 30.0, caV * 3.0 + 3.0)) * 0.6 + caN(vec2(vCa.x * 70.0, caV * 6.5 + 7.0)) * 0.4;
+          float branco = smoothstep(0.45, 0.8, largo) * 0.75 + smoothstep(0.6, 0.9, fios) * 0.55;
+          ${queda ? 'branco += smoothstep(0.82, 1.0, vCa.y) * 0.9 + smoothstep(0.06, 0.0, vCa.y) * 0.6;' : ''}
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.99, 1.0), clamp(branco, 0.0, 1.0));`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          totalEmissiveRadiance *= 0.55 + 0.9 * smoothstep(0.4, 0.85, caN(vec2(vCa.x * 5.0, (vCa.y * ${queda ? '5.0' : '1.0'} - uT * ${queda ? '1.9' : '0.9'}) * 1.3)));`);
+    });
+    return mat;
+  }
+  let espuma = null;
   raiz.traverse((m) => {
     if (!m.isMesh || !m.material) return;
     if (m.material.name === 'MAT_Cachoeira_Agua') {
-      const mat = new THREE.MeshStandardMaterial({ color: 0x7fdcff, roughness: 0.08, metalness: 0, emissive: 0x2a9fd6, emissiveIntensity: 0.55, side: THREE.DoubleSide });
-      mat.name = 'MAT_Cachoeira_Agua_Jogo';
-      injeta(mat, 'cachoeira', (sh) => {
-        sh.uniforms.uT = tCach;
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vCa;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCa = uv;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-          varying vec2 vCa; uniform float uT;
-          float caH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-          float caN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
-            return mix(mix(caH(i), caH(i+vec2(1,0)), f.x), mix(caH(i+vec2(0,1)), caH(i+vec2(1,1)), f.x), f.y); }`)
-          .replace('#include <color_fragment>', `#include <color_fragment>
-            float caV = vCa.y * 6.0 - uT * 2.6;
-            float fios = caN(vec2(vCa.x * 26.0, caV)) * 0.6 + caN(vec2(vCa.x * 60.0, caV * 2.2 + 3.0)) * 0.4;
-            float branco = smoothstep(0.55, 0.85, fios) * 0.8 + smoothstep(0.78, 1.0, vCa.y) * 0.9 + smoothstep(0.08, 0.0, vCa.y) * 0.5;
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.99, 1.0), clamp(branco, 0.0, 1.0));`);
-      });
-      m.material = mat; m.castShadow = false;
+      const riacho = m.name === 'SM_Cachoeira_Riacho';
+      m.material = aguaCorrendo(riacho ? 'MAT_Riacho_Jogo' : 'MAT_Cachoeira_Agua_Jogo', !riacho);
+      m.castShadow = false;
     } else if (m.material.name === 'MAT_Cachoeira_Espuma') {
-      m.material.emissive = new THREE.Color(0xbfe8ff); m.material.emissiveIntensity = 0.35;
+      m.material.emissive = new THREE.Color(0xd8f2ff); m.material.emissiveIntensity = 0.45;
+      if (m.isInstancedMesh) espuma = m;
     }
   });
+  // a base da queda no mundo (a frente do pe da agua), para a nevoa e as ondas
+  const pe = new THREE.Vector3();
+  const baseCach = (() => {
+    const im = raiz.children.find((o) => o.isInstancedMesh && o.name === 'SM_Cachoeira_Agua');
+    if (!im) return null;
+    im.geometry.computeBoundingBox();
+    const b = im.geometry.boundingBox, M4 = new THREE.Matrix4();
+    im.getMatrixAt(0, M4);
+    pe.set((b.min.x + b.max.x) / 2, AGUA_Y, b.max.z - 1.5).applyMatrix4(M4);
+    pe.y = AGUA_Y;
+    return { M4, larg: b.max.x - b.min.x };
+  })();
+  let nevoa = null, ondas = null, espumaM = null;
+  if (baseCach) {
+    // nevoa: gotinhas que sobem e se espalham, sempre com um tamanho minimo na tela (aparece de longe)
+    const N = 220, pos = new Float32Array(N * 3), idade = new Float32Array(N), vel = [];
+    for (let i = 0; i < N; i++) { idade[i] = Math.random() * 1.8; vel.push(new THREE.Vector3()); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aIdade', new THREE.BufferAttribute(idade, 1).setUsage(THREE.DynamicDrawUsage));
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: true,
+      uniforms: { ...THREE.UniformsLib.fog },
+      vertexShader: `attribute float aIdade; varying float vA;
+        #include <fog_pars_vertex>
+        void main(){ vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); vA = aIdade;
+          gl_PointSize = max(3.0, (5.0 + 16.0 * aIdade) * 300.0 / -mvPosition.z);
+          gl_Position = projectionMatrix * mvPosition;
+          #include <fog_vertex>
+        }`,
+      fragmentShader: `varying float vA;
+        #include <fog_pars_fragment>
+        void main(){ vec2 d = gl_PointCoord - 0.5; float r = length(d);
+          float a = smoothstep(0.5, 0.1, r) * (1.0 - smoothstep(0.55, 1.0, vA / 1.8)) * smoothstep(0.0, 0.12, vA) * 0.55;
+          gl_FragColor = vec4(vec3(0.93, 0.98, 1.0), a);
+          #include <fog_fragment>
+        }`,
+    });
+    nevoa = new THREE.Points(g, mat);
+    nevoa.frustumCulled = false; nevoa.renderOrder = 6;
+    raiz.add(nevoa);
+    if (visual.semAO) visual.semAO.push(nevoa);
+    nevoa.userData = { pos, idade, vel, N };
+    // ondas abrindo em roda no rio, em volta do pe da queda
+    const om = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: true,
+      uniforms: { uT: tCach, ...THREE.UniformsLib.fog },
+      vertexShader: `varying vec2 vP;
+        #include <fog_pars_vertex>
+        void main(){ vP = position.xy; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
+          #include <fog_vertex>
+        }`,
+      fragmentShader: `varying vec2 vP; uniform float uT;
+        #include <fog_pars_fragment>
+        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+        void main(){
+          float r = length(vP);
+          float anel = smoothstep(0.78, 0.98, fract(r * 0.09 - uT * 0.55)) * (1.0 - smoothstep(6.0, 34.0, r));
+          float esp = smoothstep(0.45, 0.8, n(vP * 0.35 + vec2(uT * 0.9, -uT * 0.6))) * (1.0 - smoothstep(4.0, 15.0, r));
+          float a = clamp(anel * 0.55 + esp * 0.85, 0.0, 0.9);
+          gl_FragColor = vec4(vec3(0.95, 0.99, 1.0), a);
+          #include <fog_fragment>
+        }`,
+    });
+    ondas = new THREE.Mesh(new THREE.CircleGeometry(36, 64), om);
+    ondas.rotation.x = -Math.PI / 2;
+    ondas.position.set(pe.x, AGUA_Y + 0.06, pe.z);
+    ondas.renderOrder = 3;
+    raiz.add(ondas);
+    if (visual.semAO) visual.semAO.push(ondas);
+    if (espuma) { espumaM = new THREE.Matrix4(); espuma.getMatrixAt(0, espumaM); espuma.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
+  }
+  const mEsp = new THREE.Matrix4(), sEsp = new THREE.Matrix4();
+  function animaCachoeira(dt, cam) {
+    if (!nevoa) return;
+    const longe = (cam.x - pe.x) ** 2 + (cam.z - pe.z) ** 2 > 900 * 900;
+    nevoa.visible = ondas.visible = !longe;
+    if (longe) return;
+    const { pos, idade, vel, N } = nevoa.userData;
+    const L = baseCach.larg;
+    for (let i = 0; i < N; i++) {
+      idade[i] += dt;
+      if (idade[i] > 1.8) {
+        idade[i] = 0;
+        const u = (Math.random() - 0.5) * L * 0.9, a = Math.random() * Math.PI * 2;
+        // espalha ao longo da largura da queda (o eixo x local da cachoeira vira z no mundo), sobe e abre para os lados
+        pos[i * 3] = pe.x + Math.cos(a) * 1.5; pos[i * 3 + 1] = AGUA_Y + 0.3; pos[i * 3 + 2] = pe.z + u;
+        vel[i].set(Math.cos(a) * (2 + Math.random() * 4), 3 + Math.random() * 5, Math.sin(a) * 2.5);
+      }
+      vel[i].y -= 2.2 * dt; vel[i].multiplyScalar(1 - 0.6 * dt);
+      pos[i * 3] += vel[i].x * dt; pos[i * 3 + 1] += vel[i].y * dt; pos[i * 3 + 2] += vel[i].z * dt;
+    }
+    nevoa.geometry.attributes.position.needsUpdate = true;
+    nevoa.geometry.attributes.aIdade.needsUpdate = true;
+    if (espuma && espumaM) {
+      const k = 1 + 0.07 * Math.sin(tRio * 7.0) + 0.04 * Math.sin(tRio * 11.3);
+      espuma.setMatrixAt(0, mEsp.copy(espumaM).multiply(sEsp.makeScale(k, 1 + 0.25 * Math.sin(tRio * 9.0), k)));
+      espuma.instanceMatrix.needsUpdate = true;
+    }
+  }
 
   const grama = plantaGrama();
   const camAnt = new THREE.Vector3(1e9, 0, 0);
@@ -484,6 +600,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   function animaRio(dt, cam) {
     tRio += dt;
     tCach.value = tRio;
+    animaCachoeira(dt, cam);
     const t = tRio, cx = cam.x, cz = cam.z;
     for (const b of boiando) {
       b.lote.comeca();
