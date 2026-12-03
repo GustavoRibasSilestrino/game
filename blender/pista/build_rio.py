@@ -34,6 +34,7 @@ import tracado as tr
 import contorno_casa as cc
 import build_casa as bc
 import build_casa_rio as cr
+import build_natureza as bn
 
 K = cc.K                 # a casa e as plantas soltas: metros x K = unidades do jogo
 Y0 = 2.2                 # altura do asfalto acima da agua (no plano)
@@ -45,12 +46,43 @@ CADA = 4                 # um poste a cada 4 estacoes
 FLUXO = (0.0, 1.0)       # o rio corre para +z (para a frente da casa)
 UP = Vector((0.0, 1.0, 0.0))
 
-# altura do cais pela volta: (u, y) com rampas suaves (cosseno) entre um ponto e o outro
-CHAVES = [(0.0, Y0), (34.0, Y0), (52.0, 7.5), (60.0, 7.5), (82.0, Y0),          # ponte da reta da largada
-          (166.0, Y0), (184.0, 4.4), (204.0, 4.4), (224.0, Y0),                  # subida da frente da casa
-          (280.0, Y0), (300.0, 6.8), (334.0, 6.8), (354.0, Y0),                  # o grampo alto do dedo (em terra)
-          (372.0, Y0), (390.0, 8.5), (414.0, 8.5), (436.0, Y0)]                  # a lombada de tras (sobre a agua)
-ONDAS = [(232.0, 272.0, 3, 0.55)]        # (u0, u1, quantas, altura): costelas no lado direito
+# altura do cais pela volta: (u, y) com rampas suaves (cosseno) entre um ponto e o outro. Montada em monta_perfil(),
+# porque depende de onde caem a casa e o tunel no tracado.
+CHAVES = []
+ONDAS = []
+YT = -8.0                # o tabuleiro no fundo do tunel (bem abaixo da agua)
+RT = 6.5                 # raio do tubo de vidro (nasce nas beiradas do cais)
+ZONAS = {}               # "casa": (u0, u1) por dentro do deque e da casa; "tunel": (u0, u1) debaixo do tubo
+
+
+def monta_perfil():
+    """subidas, descidas e saltos da volta longa (unidades do jogo)"""
+    global CHAVES, ONDAS
+    pc, pt = PECAS[2], PECAS[-2]                     # a reta que atravessa a casa e a reta do tunel
+    yc = cr.YD * K + 0.18                            # o asfalto em cima do assoalho da casa
+    uf = pc["u"] + (pc["z"] - cr.DZ1 * K)            # onde a reta cruza a beira da frente do deque
+    ub = pc["u"] + (pc["z"] - cr.DZ0 * K)            # e a beira de tras
+    t0, t1 = pt["u"], pt["u"] + pt["comp"]
+    ZONAS["casa"] = (uf - 2.0, ub + 2.0)
+    ZONAS["tunel"] = (t0 + 3.0, t1 - 3.0)
+    CHAVES = [(0.0, Y0), (pc["u"] + 1.0, Y0),
+              (uf - 3.0, yc), (ub + 3.0, yc), (ub + 17.0, Y0),            # rampa, a casa por dentro e o despenhadeiro de tras
+              (330.0, Y0), (372.0, 7.0), (398.0, 12.0), (411.0, 8.6),     # subida em curva, o topo do morro e o tombo
+              (492.0, 8.6), (549.0, 8.6), (575.0, Y0),                    # o S e o grampo la em cima e a descida brava
+              (719.0, Y0), (752.0, 6.2), (758.0, 6.2), (773.0, Y0),       # o salto do morro da margem
+              (800.0, Y0), (838.0, 5.0), (868.0, Y0),
+              (935.0, Y0), (988.0, 9.0), (998.0, 9.0), (1030.0, Y0),     # a ponte da reta da frente
+              (1045.0, Y0), (1060.0, 4.4), (1075.0, Y0),
+              (t0 + 2.0, Y0), (t0 + 50.0, YT), (t1 - 50.0, YT), (t1 - 2.0, Y0)]   # mergulho no tunel e a volta
+    ONDAS = [(617.0, 677.0, 4, 0.75)]               # costelas da volta pela margem
+
+
+def zona(u):
+    u %= TOTAL
+    for nome, (a, b) in ZONAS.items():
+        if a <= u <= b:
+            return nome
+    return None
 LINHA_U, LARGADA_U = 22.0, 8.0
 
 TOTAL = 0.0
@@ -535,7 +567,7 @@ def _copa(M, mats, c, r, h, rng, n=8):
                 dobra=0.25, curva=0.15, w2=0.8)
 
 
-def m_arvore_lp(M, mt, rng, var=0):
+def m_arvore_lp(M, mt, rng, var=0, mats=None):
     """arvore low-poly de desenho: tronco grosso facetado que se abre em galhos, copa de tufos facetados"""
     tr_ = mt["arv_tronco"]
     alto = (7.0, 8.0, 6.2)[var]
@@ -553,12 +585,128 @@ def m_arvore_lp(M, mt, rng, var=0):
         tufos.append((a, rng.uniform(5.2, 6.8), alto + rng.uniform(2.8, 4.6), rng.uniform(4.0, 5.2), rng.uniform(3.6, 4.6)))
     if var != 2:
         tufos.append((rng.uniform(0, 6.28), 1.6, topo_y + (4.8, 5.4)[var], 3.8, 3.4))
-    mats = mt["arv"]
+    mats = mats or mt["arv"]
     for a, e, y, r, h in tufos:
         cx, cz = e * math.cos(a), e * math.sin(a)
         if e > 0.5:                          # galho do tronco ate o tufo (sobe por dentro dele)
             tubo(M, (0.0, alto - 1.6, 0.0), (cx * 0.85, y + 0.2 * h, cz * 0.85), 0.62, 0.32, tr_, seg=5)
         _copa(M, mats, (cx, y, cz), r, h, rng)
+
+
+# ----------------------------------------------------------------- pantanal
+def m_palmeira(M, mt, rng, var=0):
+    """palmeira do pantanal (buriti / caranda): tronco fino e alto com aneis, saia de folhas secas penduradas
+    e a coroa de folhas compridas que caem para fora"""
+    alto = (15.0, 12.0)[var]
+    tr_ = mt["palm_tronco"]
+    M.torno([(0.0, -0.4), (0.95, -0.4), (0.7, 0.8), (0.52, alto * 0.55), (0.6, alto), (0.0, alto + 0.5)], tr_, seg=7,
+            ang0=rng.uniform(0, 1))
+    for k in range(9):                        # aneis do tronco (as cicatrizes das folhas velhas)
+        y = 1.2 + k * (alto - 2.0) / 9
+        M.torno([(0.5, y - 0.12), (0.66, y), (0.5, y + 0.12)], mt["palm_anel"], seg=7)
+    topo = Vector((0.0, alto + 0.2, 0.0))
+    for k in range(8):                        # folhas secas penduradas (a saia marrom)
+        a = 2 * math.pi * k / 8 + rng.uniform(-0.2, 0.2)
+        d = Vector((math.cos(a) * 0.35, -1.0, math.sin(a) * 0.35)).normalized()
+        M.folha(topo - Vector((0.0, 0.6, 0.0)), d, Vector((math.cos(a), 0.0, math.sin(a))), rng.uniform(3.4, 4.6), 1.1,
+                mt["palm_seca"], dobra=0.2, curva=0.08, w2=0.7)
+    n = (13, 11)[var]
+    for k in range(n):                        # a coroa
+        a = 2 * math.pi * k / n + rng.uniform(-0.18, 0.18)
+        sobe = rng.uniform(-0.15, 0.75)
+        d = Vector((math.cos(a), sobe, math.sin(a))).normalized()
+        cor = mt["palm_folha"][rng.randrange(len(mt["palm_folha"]))]
+        M.folha(topo, d, Vector((0.0, 1.0, 0.0)), rng.uniform(6.5, 8.5), rng.uniform(1.6, 2.2), cor, dobra=0.3,
+                curva=rng.uniform(0.35, 0.6), w2=0.75)
+
+
+def m_aguape(M, mt, rng):
+    """aguape (jacinto-d'agua): roseta de folhas redondas e brilhantes boiando, com um cacho de flores lilas no meio"""
+    for k in range(7):
+        a = 2 * math.pi * k / 7 + rng.uniform(-0.25, 0.25)
+        d = Vector((math.cos(a), rng.uniform(0.25, 0.7), math.sin(a))).normalized()
+        n = Vector((-math.cos(a) * 0.4, 1.0, -math.sin(a) * 0.4))
+        M.folha(Vector((0.0, 0.05, 0.0)), d, n, rng.uniform(0.9, 1.25), rng.uniform(0.75, 0.95),
+                mt["aguape"][rng.randrange(2)], dobra=0.18, curva=-0.05, w2=1.05)
+    M.torno([(0.0, 0.0), (0.06, 0.0), (0.05, 1.1), (0.0, 1.15)], mt["aguape"][0], seg=5)
+    for k in range(7):                        # as flores
+        y = 0.75 + 0.07 * k
+        a = k * 2.4
+        M.esfera((0.16 * math.cos(a), y, 0.16 * math.sin(a)), 0.12, mt["flor_lilas"][k % 2], seg=6, aneis=3, achata=0.6)
+
+
+def mata_fundo(colecao, mt, rng, perto):
+    """a mata fechada no horizonte, em volta de tudo (360 graus): copas low-poly baratas, sem sombra, em fatias
+    para o jogo nao desenhar o que fica atras da camera. Por cima do rio so la longe (onde ele faz a curva)."""
+    cx, cz = 0.0, -40.0
+    fatias = [Malha() for _ in range(8)]
+    linha = [(x, z) for x, z, _ in tr.amostras(PECAS, 12.0)]
+    longe = lambda x, z, d: all((x - a) ** 2 + (z - b) ** 2 > d * d for a, b in linha)
+    bn.mats(mt)
+    copas = list(mt["nat"]["copa"])
+    for anel_r0, anel_r1, quantas, esc in ((300.0, 520.0, 1700, (1.0, 1.5)), (520.0, 900.0, 1900, (1.3, 2.0)),
+                                           (900.0, 1500.0, 1300, (1.8, 2.8))):
+        feitas, tent = 0, 0
+        while feitas < quantas and tent < quantas * 8:
+            tent += 1
+            a = rng.uniform(0, 2 * math.pi)
+            r = math.sqrt(rng.uniform(anel_r0 ** 2, anel_r1 ** 2))
+            x, z = cx + r * math.cos(a), cz + r * math.sin(a)
+            if terra(x, z) < 6.0 and abs(z) < 700.0:
+                continue                      # o rio fica aberto ate a curva la longe
+            if not longe(x, z, 170.0) or math.hypot(x + 218.0, z - 178.0) < 120.0:
+                continue
+            e = rng.uniform(*esc)
+            raio, alt = rng.uniform(9.0, 16.0) * e, rng.uniform(10.0, 18.0) * e
+            y = max(alt_chao(x, z), -0.5) + alt * 0.9
+            M = fatias[int((a % (2 * math.pi)) / (2 * math.pi) * 8) % 8]
+            _copa_barata(M, copas, (x, y, z), raio, alt, rng)
+            feitas += 1
+    nomes = []
+    for i, M in enumerate(fatias):
+        nome = "SM_Mata_Fundo_%d" % i
+        M.objeto(nome, colecao, vivo=70.0)
+        nomes.append(nome)
+    # serra azulada bem longe (a nevoa apaga quase tudo: so fica o desenho do morro no ceu)
+    S = Malha()
+    pts = []
+    n = 220
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        r = 1750.0 + 120.0 * math.sin(a * 5 + 1.0)
+        h = 70.0 + 55.0 * max(0.0, math.sin(a * 3 + 0.4)) + 40.0 * max(0.0, math.sin(a * 11 + 2.0)) + rng.uniform(0, 18)
+        pts.append((cx + r * math.cos(a), h, cz + r * math.sin(a)))
+    vs, fs = [], []
+    for i, (x, h, z) in enumerate(pts):
+        vs += [(x, -30.0, z), (x, h, z)]
+    for i in range(n):
+        j = (i + 1) % n
+        fs.append((2 * i, 2 * j, 2 * j + 1, 2 * i + 1))
+    S.cru(vs, fs, mt["serra"])
+    S.objeto("SM_Serra", colecao, vivo=30.0)
+    nomes.append("SM_Serra")
+    return nomes
+
+
+def _copa_barata(M, mats, c, r, h, rng, n=8):
+    """copa de longe: cupula facetada de n lados (uns 20 triangulos), cor pela face"""
+    a0 = rng.uniform(0, 2 * math.pi)
+    vs = [(c[0], c[1] + h * 0.55, c[2])]
+    for k, (y, rr) in enumerate(((0.25, 0.7), (-0.15, 1.0), (-0.55, 0.75))):
+        for i in range(n):
+            a = a0 + 2 * math.pi * (i + 0.5 * k) / n
+            s = rr * r * rng.uniform(0.85, 1.12)
+            vs.append((c[0] + s * math.cos(a), c[1] + y * h + rng.uniform(-0.06, 0.06) * h, c[2] + s * math.sin(a)))
+    fs_cima, fs_lado, fs_baixo = [], [], []
+    A, B, C = 1, 1 + n, 1 + 2 * n
+    for i in range(n):
+        j = (i + 1) % n
+        fs_cima.append((0, A + j, A + i))
+        fs_lado += [(A + i, A + j, B + j, B + i)]
+        fs_baixo += [(B + i, B + j, C + j, C + i)]
+    M.cru(vs, fs_cima, mats[0])
+    M.cru(vs, fs_lado, mats[rng.randrange(1, 3)])
+    M.cru(vs, fs_baixo, mats[3])
 
 
 # ----------------------------------------------------------------- fundo do rio
@@ -738,6 +886,14 @@ def m_peixe(M, mt, tipo):
 
 
 # ----------------------------------------------------------------- cais
+def meio_fio(sg):
+    """secao do meio-fio (gomo arredondado) na beirada sg = +1 (esquerda) ou -1"""
+    dc = sg * (ASF + 0.33)
+    topo = [(0.32, 0.20), (0.29, 0.31), (0.21, 0.385), (0.10, 0.415), (0.0, 0.42),
+            (-0.10, 0.415), (-0.21, 0.385), (-0.29, 0.31), (-0.32, 0.20)]
+    return [(dc + a, h) for a, h in topo] + [(dc - 0.32, -0.04), (dc + 0.32, -0.04)]
+
+
 def secao_cais(k):
     return [(MEIA, 0.0), (ASF, 0.0), (-ASF, 0.0), (-MEIA, 0.0), (-MEIA, -ESP), (MEIA, -ESP)]
 
@@ -781,14 +937,8 @@ def cais(colecao, mt, est, passo, rng):
         k = e["k"]
         N, _ = eixos(e["g"])
         C = Vector((e["x"], e["y"], e["z"]))
-        # bloco do meio-fio entre esta estacao e a proxima
-        x, z, g = pose(e["u"] + passo / 2)
-        y = (e["y"] + f["y"]) / 2
-        Nm, _ = eixos(g)
-        for sg in (1, -1):
-            p = Vector((x, y, z)) + Nm * (sg * (ASF + 0.33))
-            put("SM_Cais_Zebra" if k % 2 == 0 else "SM_Cais_Zebra_B", p.x, p.y, p.z, g, 1, 1, 1, math.atan((f["y"] - e["y"]) / passo))
-        if k % CADA:
+        # (o meio-fio agora e uma faixa corrida, varrida junto com o tabuleiro, la embaixo)
+        if k % CADA or zona(e["u"]) or zona(f["u"]):
             continue
         put("SM_Cais_Travessa", C.x, C.y, C.z, e["g"], 1, 1, 1, e["incl"])
         lamp = None                          # lampiao a cada ~46, do lado de fora da curva
@@ -833,9 +983,15 @@ def cais(colecao, mt, est, passo, rng):
         for j in range(len(lista) - 2):
             if lista[j]["k"] % 4 == 0 and not sem_traco(lista[j]["u"]):
                 faixa(M, mt["tinta"], lista[j:j + 3], 0.11, -0.11)
-        pos = [i for i, e in enumerate(lista) if e["k"] % CADA == 0]
+        # meio-fio vermelho e branco corrido dos dois lados (um gomo por estacao, um encostado no outro)
+        for sg in (1, -1):
+            M.varre(quadros(lista), (lambda k, sg=sg: meio_fio(sg)), [mt["verm"], mt["bran"]],
+                    lambda j, k, k0=lista[0]["k"]: (k + k0) % 2, tampas=False, fechado=True)
+        pos = [i for i, e in enumerate(lista) if e["k"] % CADA == 0 and not zona(e["u"])]
         for a, b in zip(pos, pos[1:]):
             ea, eb = lista[a], lista[b]
+            if eb["u"] - ea["u"] > CADA * passo * 1.5 or zona((ea["u"] + eb["u"]) / 2):
+                continue
             Na, _ = eixos(ea["g"])
             Nb, _ = eixos(eb["g"])
             for sg in (1, -1):
@@ -859,6 +1015,57 @@ def cais(colecao, mt, est, passo, rng):
     return nomes, inst
 
 
+def tunel(colecao, mt, laco, passo):
+    """o tubo de vidro sobre o cais no trecho do mergulho: arco de vidro, costelas de ferro, faixas de luz, a sapata
+    dos dois lados, os portais de pedra nas pontas e os pilares que seguram o tabuleiro la no fundo"""
+    u0, u1 = ZONAS["tunel"]
+    lista = [e for e in laco if u0 - passo <= e["u"] <= u1 + passo]
+    q = quadros(lista)
+    NA = 28
+    arco = lambda r, a0=0.0, a1=math.pi, n=NA: [(r * math.cos(a0 + (a1 - a0) * i / n), r * math.sin(a0 + (a1 - a0) * i / n)) for i in range(n + 1)]
+    Mv = Malha()
+    vidro = arco(RT + 0.06) + list(reversed(arco(RT - 0.06)))
+    Mv.varre(q, lambda k: vidro, [mt["vidro_tunel"]], lambda j, k: 0, tampas=False, fechado=True)
+    Mv.objeto("SM_Tunel_Vidro", colecao, vivo=60.0)
+
+    M = Malha()
+    # sapata (viga baixa de concreto nas duas beiradas, onde o vidro nasce) e faixas de luz la em cima
+    for sg in (1, -1):
+        sap = [(sg * (RT + 0.45), -0.9), (sg * (RT + 0.45), 0.35), (sg * (RT - 0.25), 0.35), (sg * (RT - 0.25), -0.9)]
+        if sg < 0:
+            sap = [(a, b) for a, b in reversed(sap)]
+        M.varre(q, lambda k, s_=sap: s_, [mt["concreto"]], lambda j, k: 0, tampas=False, fechado=True)
+        a = math.radians(62 if sg > 0 else 118)
+        cx, cy = (RT - 0.12) * math.cos(a), (RT - 0.12) * math.sin(a)
+        luz = [(cx + 0.22, cy - 0.05), (cx + 0.22, cy + 0.05), (cx - 0.22, cy + 0.05), (cx - 0.22, cy - 0.05)]
+        M.varre(q, lambda k, s_=luz: s_, [mt["luz_tunel"]], lambda j, k: 0, tampas=False, fechado=True)
+    # costelas de ferro a cada 4 estacoes, e os portais nas duas pontas (aneis grossos de pedra)
+    def anel(u, comp, r0, r1, m):
+        fr = []
+        for du in (0.0, comp):
+            x, z, g = pose(u + du)
+            N, _ = eixos(g)
+            fr.append((Vector((x, perfil_y(u + du), z)), N, UP))
+        sec = arco(r1, n=NA) + list(reversed(arco(r0, n=NA)))
+        M.varre(fr, lambda k: sec, [m], lambda j, k: 0, tampas=True, fechado=True)
+    for e in lista[::4]:
+        if u0 + 2.0 < e["u"] < u1 - 2.0:
+            anel(e["u"], 0.32, RT - 0.08, RT + 0.2, mt["ferro"])
+    for u in (u0, u1 - 1.6):
+        anel(u, 1.6, RT - 0.25, RT + 1.15, mt["rocha"][0])
+        anel(u + 0.2, 1.2, RT + 1.1, RT + 1.35, mt["musgo"])
+    M.objeto("SM_Tunel_Estrutura", colecao, vivo=40.0)
+    return ["SM_Tunel_Vidro", "SM_Tunel_Estrutura"]
+
+
+def chao_tunel(x, z, perto):
+    """o leito fica bem abaixo do tunel (uma vala larga escavada no fundo do rio)"""
+    d, u = perto.perto(x, z, 1)
+    if zona(u) != "tunel" or d > RT + 26.0:
+        return None
+    return perfil_y(u) - 2.0 - max(0.0, d - (RT + 1.0)) * 0.28
+
+
 # ----------------------------------------------------------------- leito e margens
 def leito(colecao, mt, perto):
     def eixo(a, b, fino, grosso, f0, f1):
@@ -868,18 +1075,22 @@ def leito(colecao, mt, perto):
             v += fino if f0 <= v <= f1 else grosso
         vs.append(b)
         return vs
-    xs = eixo(-760.0, 760.0, 3.0, 18.0, -150.0, 150.0)
-    zs = eixo(-1700.0, 1700.0, 3.0, 20.0, -160.0, 160.0)
+    xs = eixo(-760.0, 760.0, 3.0, 18.0, -160.0, 170.0)
+    zs = eixo(-1700.0, 1700.0, 3.0, 20.0, -260.0, 200.0)
     bm = bmesh.new()
     vs = {}
     alts = {}
     for i, z in enumerate(zs):
         for j, x in enumerate(xs):
             y = alt_chao(x, z)
-            if terra(x, z) > -4.0 and abs(x) < 200 and abs(z) < 200:     # em terra, o chao nao sobe ate o cais
+            if terra(x, z) > -4.0 and abs(x) < 200 and abs(z) < 260:     # em terra, o chao nao sobe ate o cais
                 d, u = perto.perto(x, z, 1)
                 if d < MEIA + 7.0:
                     y = min(y, perfil_y(u) - 1.3 - max(0.0, d - MEIA) * 0.05)
+            if -150.0 < x < -70.0 and abs(z) < 200:
+                yt = chao_tunel(x, z, perto)
+                if yt is not None:
+                    y = min(y, yt)
             alts[i, j] = y
             vs[i, j] = bm.verts.new(GB @ Vector((x, y, z)))
     for i in range(len(zs) - 1):
@@ -918,6 +1129,20 @@ def build():
     mt = mats_rio()
     rng = random.Random(7)
     PECAS, TOTAL, info = cc.tracado()
+    monta_perfil()
+    e_ = lambda n, c_, r=0.8: mat(n, c_, rug=r)
+    mt["palm_tronco"] = e_("MAT_Palmeira_Tronco", "#8E6A48", 0.9)
+    mt["palm_anel"] = e_("MAT_Palmeira_Anel", "#6B4C32", 0.9)
+    mt["palm_seca"] = e_("MAT_Palmeira_Folha_Seca", "#A9824A", 0.85)
+    mt["palm_folha"] = [e_("MAT_Palmeira_Folha", "#4F9A33"), e_("MAT_Palmeira_Folha_Clara", "#73B43C")]
+    mt["ipe_rosa"] = [e_("MAT_Arvore_Ipe_Rosa_Claro", "#F7A6D4"), e_("MAT_Arvore_Ipe_Rosa", "#E56AB3"), e_("MAT_Arvore_Ipe_Rosa_Escuro", "#B44587")]
+    mt["ipe_amar"] = [e_("MAT_Arvore_Ipe_Amarelo_Claro", "#FFE45C"), e_("MAT_Arvore_Ipe_Amarelo", "#F7C21E"), e_("MAT_Arvore_Ipe_Amarelo_Escuro", "#C98F14")]
+    mt["aguape"] = [e_("MAT_Aguape_Folha", "#3F9A3C", 0.45), e_("MAT_Aguape_Folha_Clara", "#62B847", 0.45)]
+    mt["flor_lilas"] = [e_("MAT_Aguape_Flor", "#B69BEF", 0.6), e_("MAT_Aguape_Flor_Clara", "#D8C6FF", 0.6)]
+    mt["serra"] = e_("MAT_Serra_Longe", "#5E7F86", 1.0)
+    mt["vidro_tunel"] = mat("MAT_Tunel_Vidro", "#A8EEF2", rug=0.05, alfa=0.25)
+    mt["luz_tunel"] = mat("MAT_Tunel_Luz", "#D8FBFF", rug=0.3, emis="#9FE6F0", forca=1.2)
+    mt["concreto"] = mat("MAT_Tunel_Concreto", "#9B9A94", rug=0.9)
     n = int(round(TOTAL / PASSO))
     passo = TOTAL / n
     est = []
@@ -969,6 +1194,14 @@ def build():
     novo("SM_Junco", lambda M: m_junco(M, mt, random.Random(9)), vivo=70.0)
     for v in range(3):                       # arvores low-poly facetadas (sombreamento chapado: vivo baixo)
         novo("SM_Arvore_%d" % (v + 1), lambda M, v=v: m_arvore_lp(M, mt, random.Random(1 + v), v), vivo=4.0)
+    novo("SM_Arvore_Ipe_Rosa", lambda M: m_arvore_lp(M, mt, random.Random(11), 0, mt["ipe_rosa"]), vivo=4.0)
+    novo("SM_Arvore_Ipe_Amarelo", lambda M: m_arvore_lp(M, mt, random.Random(12), 2, mt["ipe_amar"]), vivo=4.0)
+    novo("SM_Palmeira_1", lambda M: m_palmeira(M, mt, random.Random(13), 0), vivo=30.0)
+    novo("SM_Palmeira_2", lambda M: m_palmeira(M, mt, random.Random(14), 1), vivo=30.0)
+    novo("SM_Aguape", lambda M: m_aguape(M, mt, random.Random(15)), vivo=50.0)
+    # a natureza de desenho animado (arvores redondas, moitas, capim, pedras com musgo, vitorias-regias)
+    for nome_, fn_ in bn.modelos(mt):
+        novo(nome_, fn_, vivo=bn.VIVO.get(nome_, 60.0))
     # as plantas da casa (em metros) tambem entram na conta do tamanho
     for nome in ("Arbusto_Folhas", "Arbusto_Folhao", "Arbusto_Capim", "Arbusto_Recorte", "Flor", "Trevo"):
         o = bpy.data.objects.get("SM_" + nome)
@@ -1002,8 +1235,29 @@ def build():
         novo("SM_Peixe_%d" % t, lambda M, t=t: m_peixe(M, mt, t), vivo=60.0)
 
     trechos, inst = cais(c, mt, est, passo, rng)
+    trechos += tunel(c, mt, est + [dict(est[0], u=TOTAL, k=n)], passo)
     leito(c, mt, perto)
     trechos.append("SM_Rio_Leito")
+    trechos += mata_fundo(c, mt, random.Random(77), perto)
+    put = lambda nome, *v: inst.setdefault(nome, []).append([round(float(a), 4) for a in v])
+    for nome_ in bn.cachoeira(c, mt):
+        tam[nome_] = (31.0, 30.0)
+    zc_ = 178.0
+    xc_ = margem_e(zc_) - 6.0
+    for nome_ in ("SM_Cachoeira", "SM_Cachoeira_Agua", "SM_Cachoeira_Espuma"):
+        put(nome_, xc_, 0.0, zc_, math.pi / 2)
+    # pilares que seguram o tabuleiro do tunel, la no fundo
+    for e in est:
+        if e["k"] % 6 or zona(e["u"]) != "tunel" or e["y"] > -0.5:
+            continue
+        N, _ = eixos(e["g"])
+        for sg in (1, -1):
+            p = Vector((e["x"], 0.0, e["z"])) + N * (sg * (MEIA - 0.7))
+            yt = chao_tunel(p.x, p.z, perto)
+            pe = (yt if yt is not None else alt_chao(p.x, p.z)) - 1.0
+            topo = e["y"] - ESP
+            if topo - pe > 0.5:
+                put("SM_Cais_Poste_Haste", p.x, pe, p.z, e["g"], 1.6, topo - pe, 1.6)
     put = lambda nome, *v: inst.setdefault(nome, []).append([round(float(a), 4) for a in v])
     na_casa = lambda x, z, f=0.0: any(x0 * K - f < x < x1 * K + f and z0 * K - f < z < z1 * K + f for x0, z0, x1, z1 in cc.CASA)
     barco = (cr.BARCO[0] * K, cr.BARCO[1] * K)
@@ -1017,30 +1271,47 @@ def build():
     arvores = []
     # folga de cada coisa ate o meio da pista: a meia largura do cais + o raio dela naquela escala + uma sobra
     folga_ok = lambda x, z, raio, sobra=1.5: perto.dist(x, z, 3) > MEIA + raio + sobra
-    nomes_arv = ("SM_Arvore_1", "SM_Arvore_2", "SM_Arvore_3")
+    nomes_arv = ("SM_Arvore_A", "SM_Arvore_A", "SM_Arvore_B", "SM_Arvore_B", "SM_Arvore_C")
+    nomes_perto = ("SM_Arvore_B", "SM_Arvore_C", "SM_Arvore_C", "SM_Arvore_D", "SM_Arvore_D", "SM_Arvore_E")
     for lado in (1, -1):
         z = -1300.0
         while z < 1300.0:
-            z += rng.uniform(16.0, 34.0)
-            for _ in range(2):
-                e = rng.uniform(55.0, 300.0) * (1.0 if rng.random() < 0.75 else 1.8)
+            z += rng.uniform(9.0, 18.0)
+            for _ in range(3):
+                e = rng.uniform(40.0, 300.0) * (1.0 if rng.random() < 0.75 else 1.6)
                 x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
                 nome = rng.choice(nomes_arv)
-                es = rng.uniform(4.2, 6.4)
-                if perto.dist(x, z, 4) < max(70, tam[nome][0] * es * 0.8 + 10) or any(math.hypot(x - a, z - b) < 46 for a, b in arvores[-60:]):
+                es = rng.uniform(2.6, 4.2)
+                if perto.dist(x, z, 4) < max(60, tam[nome][0] * es * 0.8 + 10) or any(math.hypot(x - a, z - b) < 30 for a, b in arvores[-90:]):
                     continue
                 arvores.append((x, z))
                 put(nome, x, alt_chao(x, z) - 0.6, z, rng.uniform(0, 6.28), es, es * rng.uniform(0.9, 1.15), es)
+        # palmeirais: buritis e carandas em grupos pela margem e no campo alagado
+        z = -900.0
+        while z < 900.0:
+            z += rng.uniform(18.0, 40.0)
+            e0 = rng.uniform(-4.0, 160.0)
+            for _ in range(rng.randrange(2, 7)):
+                e = e0 + rng.gauss(0, 9.0)
+                x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
+                zz = z + rng.gauss(0, 9.0)
+                nome = "SM_Palmeira_%d" % rng.randrange(1, 3)
+                es = rng.uniform(1.1, 1.7)
+                if not folga_ok(x, zz, 9.0 * es, 3.0) or na_casa(x, zz, 6.0) or any(math.hypot(x - a, zz - b) < 7 for a, b in arvores[-60:]):
+                    continue
+                arvores.append((x, zz))
+                put(nome, x, max(alt_chao(x, zz), -1.0) - 0.3, zz, rng.uniform(0, 6.28), es, es * rng.uniform(0.85, 1.2), es,
+                    rng.uniform(-0.08, 0.08))
         # arvores menores mais perto da pista (no lugar das moitas grandes que avancavam sobre o cais)
         z = -700.0
         while z < 700.0:
-            z += rng.uniform(14.0, 34.0)
-            e = rng.uniform(16.0, 75.0)
+            z += rng.uniform(8.0, 20.0)
+            e = rng.uniform(14.0, 75.0)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
-            nome = rng.choice(nomes_arv)
-            es = rng.uniform(1.7, 2.8)
+            nome = rng.choice(nomes_perto)
+            es = rng.uniform(1.5, 2.6)
             if terra(x, z) < 4.0 or not folga_ok(x, z, tam[nome][0] * es, 3.0) or \
-                    any(math.hypot(x - a, z - b) < 26 + es * 6 for a, b in arvores[-80:]):
+                    any(math.hypot(x - a, z - b) < 18 + es * 5 for a, b in arvores[-120:]):
                 continue
             arvores.append((x, z))
             put(nome, x, alt_chao(x, z) - 0.3, z, rng.uniform(0, 6.28), es, es * rng.uniform(0.9, 1.12), es)
@@ -1061,6 +1332,22 @@ def build():
                 if folga_ok(x2, z, tam[pedra][0] * es * 1.2):
                     put(pedra, x2, max(alt_chao(x2, z), -2.0) - es * 0.2, z + rng.uniform(-2, 2),
                         rng.uniform(0, 6.28), es, es * rng.uniform(0.7, 1.1), es * rng.uniform(0.8, 1.2))
+        # moitas (com e sem flor roxa), pedras com musgo e tufos de capim pela margem, perto da pista
+        for _ in range(900 if lado > 0 else 500):
+            z = rng.uniform(-450.0, 450.0) if rng.random() < 0.85 else rng.uniform(-900.0, 900.0)
+            e = rng.uniform(-3.0, 120.0) * (1.0 if rng.random() < 0.7 else 0.35)
+            x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
+            r = rng.random()
+            if r < 0.34:
+                nome, es = ("SM_Moita_Flor" if rng.random() < 0.45 else "SM_Moita"), rng.uniform(1.4, 2.6)
+            elif r < 0.44:
+                nome, es = "SM_Pedra_Musgo_%d" % rng.randrange(1, 4), rng.uniform(1.6, 3.4)
+            else:
+                nome, es = "SM_Tufo_Capim", rng.uniform(1.6, 2.8)
+            y = alt_chao(x, z)
+            if y < -0.9 or not folga_ok(x, z, tam[nome][0] * es, 1.2) or na_casa(x, z, 3.0):
+                continue
+            put(nome, x, max(y, -0.9) - 0.1, z, rng.uniform(0, 6.28), es, es * rng.uniform(0.85, 1.2), es)
         # plantas soltas pela grama (a grama mesmo e feita no jogo, fio a fio)
         for _ in range(1400 if lado > 0 else 700):
             z = rng.uniform(-420.0, 420.0) if rng.random() < 0.8 else rng.uniform(-900.0, 900.0)
@@ -1069,8 +1356,6 @@ def build():
             r = rng.random()
             if r < 0.6:                          # (as moitas grandes viraram as arvores low-poly, plantadas acima)
                 continue
-            elif r < 0.85:
-                nome, es = "Flor", rng.uniform(0.8, 1.4)
             else:
                 nome, es = "Trevo", rng.uniform(0.8, 1.4)
             giro = rng.uniform(0, 6.28)
@@ -1127,7 +1412,7 @@ def build():
     flut = {}
     putf = lambda nome, *v: flut.setdefault(nome, []).append([round(float(a), 4) for a in v])
     grupos, tent = 0, 0
-    while grupos < 30 and tent < 4000:
+    while grupos < 55 and tent < 6000:
         tent += 1
         z = rng.uniform(-420, 420)
         lado = rng.choice((1, -1))
@@ -1140,7 +1425,21 @@ def build():
             if not livre_agua(px, pz, 2.5):
                 continue
             es = rng.uniform(1.6, 3.0)
-            putf("SM_Ninfeia" if rng.random() < 0.2 else "SM_Nenufar", px, pz, rng.uniform(0, 6.28), es, rng.uniform(0, 6.28))
+            putf("SM_Nenufar_Flor" if rng.random() < 0.3 else "SM_Nenufar_Duplo", px, pz, rng.uniform(0, 6.28), es * 0.9, rng.uniform(0, 6.28))
+    grupos, tent = 0, 0
+    while grupos < 70 and tent < 6000:
+        tent += 1
+        z = rng.uniform(-600, 600)
+        lado = rng.choice((1, -1))
+        x = (margem_d(z) - rng.uniform(2, 22)) if lado > 0 else (margem_e(z) + rng.uniform(2, 30))
+        if not livre_agua(x, z, 6.0):
+            continue
+        grupos += 1
+        for _ in range(rng.randrange(8, 22)):
+            px, pz = x + rng.gauss(0, 4.5), z + rng.gauss(0, 7.0)
+            if not livre_agua(px, pz, 2.0):
+                continue
+            putf("SM_Aguape", px, pz, rng.uniform(0, 6.28), rng.uniform(1.6, 2.6), rng.uniform(0, 6.28))
     for _ in range(600):
         if len(flut.get("SM_Boia_Cubo", [])) >= 14:
             break
@@ -1159,12 +1458,15 @@ def build():
 
     # ---- obstaculos: brinquedos, barris e caixotes na entrada de algumas curvas fechadas
     obst = []
-    grupos = [(150.0, "cones", 1), (296.0, "barris", -1), (376.0, "caixotes", 1), (456.0, "pneus", -1), (208.0, "barreira", -1)]
+    grupos = [(140.0, "cones", 1), (296.0, "caixotes", -1), (345.0, "barris", 1), (560.0, "pneus", -1),
+              (600.0, "caixotes", 1), (690.0, "pneus", 1), (855.0, "caixotes", -1), (955.0, "cones", -1),
+              (1085.0, "caixotes", 1), (1320.0, "pneus", -1), (1375.0, "caixotes", 1), (60.0, "barreira", -1)]
     for u0, t, lado in grupos:
         itens = {"cones": [("Cone", 0.0, lado * 1.6), ("Cone", 2.4, lado * -0.2), ("Cone", 4.8, lado * 1.6)],
-                 "pneus": [("Pneus", 0.0, lado * 2.3), ("Pneus", 1.4, lado * 2.9)],
+                 "pneus": [("Pneus", 0.0, lado * 1.4), ("Pneus", 1.4, lado * 2.6), ("Pneus", 6.0, lado * -1.8)],
                  "barris": [("Barril", 0.0, lado * 2.2), ("Barril", 0.9, lado * 2.9)],
-                 "caixotes": [("Caixote", 0.0, lado * 2.4), ("Caixote", 3.0, lado * -2.2)],
+                 "caixotes": [("Caixote", 0.0, lado * 1.8), ("Caixote", 3.2, lado * -0.4), ("Caixote", 6.4, lado * -2.4),
+                              ("Caixote", 6.6, lado * 2.3)],
                  "barreira": [("Barreira", 0.0, lado * 2.6)]}[t]
         for nome, du, d in itens:
             x, z, g = pose(u0 + du)
@@ -1172,6 +1474,11 @@ def build():
             p = Vector((x, 0.0, z)) + N * d
             obst.append([nome, round(p.x, 3), round(p.z, 3), round(g + rng.uniform(-0.4, 0.4), 3), round(perfil_y(u0 + du), 3)])
 
+    for nome_, lista_ in inst.items():
+        if nome_.startswith("SM_Cachoeira") or nome_.startswith("SM_Cais") or nome_.startswith("SM_Coral"):
+            continue
+        # a frente da cachoeira (para o lado da pista) fica livre; atras dela, o mato continua
+        inst[nome_] = [q for q in lista_ if not (math.hypot(q[0] - xc_, q[2] - zc_) < 48.0 and q[0] > xc_ - 18.0)]
     # ---- json
     pecas_js = []
     for p in PECAS:
@@ -1199,6 +1506,13 @@ def build():
         "obstaculos": obst,
         "acessorios": [], "muros": {}, "cores": [], "extras": [],
         "agua": {"y": AGUA, "x0": -320.0, "x1": 200.0, "z0": -1700.0, "z1": 1700.0, "fluxo": list(FLUXO), "vel": 2.2},
+        "tunel": {"u0": round(ZONAS["tunel"][0], 3), "u1": round(ZONAS["tunel"][1], 3), "R": RT},
+        "corredor_casa": {"u0": round(ZONAS["casa"][0], 3), "u1": round(ZONAS["casa"][1], 3),
+                          "x0": -cr.BX * K, "x1": cr.BX * K, "z0": cr.BZ0 * K, "z1": cr.BZ1 * K,
+                          "piso": cr.YD * K, "teto": cr.EAVE * K,
+                          # frestas da parede do sol (eixo, plano, u0, u1, y0, y1) em unidades do jogo, para os fachos de luz
+                          "frestas": [["x", cr.BX * K, z0 * K, z1 * K, y0 * K, y1 * K] for z0, z1, y0, y1 in cr.FRESTAS],
+                          "porta": ["z", cr.BZ1 * K, -cr.PORTA_W / 2 * K, cr.PORTA_W / 2 * K, cr.YD * K, (cr.YD + cr.PORTA_H) * K]},
         "casa": {"pos": [0.0, 0.0, 0.0], "quarto": None, "chamine": None, "cerca": None, "jardim": jardim},
     }
     arq = os.path.join(SAIDA, "circuito.json")

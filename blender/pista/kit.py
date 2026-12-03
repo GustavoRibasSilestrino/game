@@ -536,7 +536,11 @@ def exporta(colecao, arquivo, extras=()):
     caminho = os.path.join(SAIDA, arquivo)
     bpy.ops.export_scene.gltf(filepath=caminho, export_format="GLB", use_selection=True, export_apply=True,
                               export_yup=True, export_animations=False, export_cameras=False,
-                              export_lights=False, export_extras=False)
+                              export_lights=False, export_extras=False,
+                              # comprimido (Draco): o jogo baixa bem menos. 16 bits de posicao = erro de ~5 cm no leito inteiro
+                              export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
+                              export_draco_position_quantization=16, export_draco_normal_quantization=10,
+                              export_draco_texcoord_quantization=12, export_draco_color_quantization=10)
     for o in objs:
         o.select_set(False)
         if o.name in guarda:

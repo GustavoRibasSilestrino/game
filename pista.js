@@ -3,6 +3,7 @@
 // em que peca o ponto esta, a que altura fica o chao, ate onde o carro pode ir de lado.
 // Tambem anima o rio: vitorias-regias e boias balancando, folhas descendo com a correnteza e cardumes nadando.
 import * as THREE from 'three';
+import { injeta } from './visual.js';
 
 const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -11,10 +12,10 @@ const ESC_OBST = 0.62;
 /** quanto cada brinquedo solto ocupa e pesa (r = raio, h = altura, peso = quanto freia o carro) */
 const PROP = {
   Cone: { r: 0.40 * ESC_OBST, h: 1.05 * ESC_OBST, peso: 0.05, som: 'plastico', boia: 0.55 },
-  Pneus: { r: 0.58 * ESC_OBST, h: 1.38 * ESC_OBST, peso: 0.20, som: 'borracha', boia: 0.35 },
+  Pneus: { r: 0.58 * ESC_OBST, h: 1.38 * ESC_OBST, peso: 0.08, som: 'pneu', boia: 0.35, voa: 1.75 },
   Barreira: { r: 0.80 * ESC_OBST, h: 0.87 * ESC_OBST, peso: 0.30, som: 'bloco', boia: 0.45 },
   Barril: { r: 0.56 * ESC_OBST, h: 1.30 * ESC_OBST, peso: 0.24, som: 'madeira', boia: 0.5 },
-  Caixote: { r: 0.62 * ESC_OBST, h: 1.15 * ESC_OBST, peso: 0.26, som: 'madeira', boia: 0.55 },
+  Caixote: { r: 0.62 * ESC_OBST, h: 1.15 * ESC_OBST, peso: 0.12, som: 'quebra', boia: 0.55, quebra: true },
 };
 /** meia largura do carrinho: os limites de lado sao para o MEIO dele */
 const CARRO = 0.66;
@@ -29,11 +30,15 @@ const ALCANCE = [
   [/^SM_Junco/, 170],
   [/^SM_Pedra/, 240],
   [/^SM_Arvore/, 700],
+  [/^SM_Palmeira/, 650],
+  [/^SM_Moita/, 320],
+  [/^SM_Tufo_Capim/, 170],
+  [/^SM_Pedra_Musgo/, 420],
 ];
 /** ate onde a grama de fio aparece (ela vai encolhendo antes, sem corte seco) */
 const GRAMA_ALC = 95;
 /** o que nao faz sombra (fica debaixo d'agua ou e miudo demais para a sombra aparecer) */
-const SEM_SOMBRA = /^SM_(Coral|Anemona|Alga|Ourico|Estrela|Concha|Seixos|Peixe|Nenufar|Ninfeia|Folha|Cais_Amarra|Cais_Poste_Haste)/;
+const SEM_SOMBRA = /^SM_(Tufo_Capim|Cachoeira_Agua|Cachoeira_Espuma|Coral|Anemona|Alga|Ourico|Estrela|Concha|Seixos|Peixe|Nenufar|Ninfeia|Aguape|Folha|Cais_Amarra|Cais_Poste_Haste)/;
 
 export async function carregarPista({ loader, scene, visual, aviso }) {
   const D = await (await fetch('assets/pista/circuito.json')).json();
@@ -215,7 +220,40 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   for (const nome of D.trechos) {
     const o = modelo(nome);
     raiz.add(o);
-    if (nome === 'SM_Rio_Leito') o.traverse((m) => { if (m.isMesh) m.castShadow = false; });
+    if (/^SM_(Rio_Leito|Mata_Fundo|Serra)/.test(nome)) o.traverse((m) => { if (m.isMesh) m.castShadow = false; });
+  }
+
+  // ---------------------------------------------- o tunel de vidro no fundo do rio e o corredor dentro da casa
+  const T = D.tunel || null, CC = D.corredor_casa || null;
+  /** 'tunel', 'casa' ou null: em que trecho especial fica o ponto u da volta */
+  P.zona = (u) => {
+    u = ((u % total) + total) % total;
+    if (T && u >= T.u0 && u <= T.u1) return 'tunel';
+    if (CC && u >= CC.u0 && u <= CC.u1) return 'casa';
+    return null;
+  };
+  P.tunelR = T ? T.R : 0;
+  P.casaCaixa = CC;
+  if (T) {
+    // o vidro: quase transparente, brilha de lado (fresnel do ambiente), fica fora da oclusao e do traco preto
+    const vidro = new THREE.MeshStandardMaterial({
+      color: 0xc8f6f8, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.13, depthWrite: false,
+      side: THREE.DoubleSide, envMapIntensity: 1.6,
+    });
+    vidro.name = 'MAT_Tunel_Vidro_Jogo';
+    raiz.traverse((m) => {
+      if (!m.isMesh || !m.material || m.material.name !== 'MAT_Tunel_Vidro') return;
+      m.material = vidro; m.castShadow = false; m.receiveShadow = false; m.renderOrder = 2;
+      if (visual.semAO) visual.semAO.push(m);
+    });
+    // a reta do tunel (centro e altura do tabuleiro de ponta a ponta), para a agua nao entrar no tubo
+    const uMeio = (T.u0 + T.u1) / 2;
+    let it = 0;
+    while (it < N - 1 && cum[it + 1] <= uMeio) it++;
+    const a0 = { ...ponto(it, T.u0 - 4 - cum[it], 0) }, a1 = { ...ponto(it, T.u1 + 4 - cum[it], 0) };
+    const alts = [];
+    for (let k = 0; k < 48; k++) alts.push(alturaU(T.u0 - 4 + (T.u1 - T.u0 + 8) * k / 47));
+    if (visual.tunel) visual.tunel({ x0: a0.x, z0: a0.z, x1: a1.x, z1: a1.z, R: T.R, alts });
   }
 
   // tudo o que se repete: postes, zebras, arvores, juncos, pedras, corais... em lotes por modelo
@@ -266,6 +304,34 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
       m.compose(v.set(x, y, z), q.setFromAxisAngle(eixoY, giro), esc.setScalar(e)).premultiply(ESC_K);
     }, (i) => [lista[i][0] * K, lista[i][1] * K], miudo ? 150 : 280, !miudo);
   }
+  // a cachoeira: a agua desce em fios claros e espuma (shader nos UVs dela: V corre no sentido da queda)
+  const tCach = { value: 0 };
+  raiz.traverse((m) => {
+    if (!m.isMesh || !m.material) return;
+    if (m.material.name === 'MAT_Cachoeira_Agua') {
+      const mat = new THREE.MeshStandardMaterial({ color: 0x7fdcff, roughness: 0.08, metalness: 0, emissive: 0x2a9fd6, emissiveIntensity: 0.55, side: THREE.DoubleSide });
+      mat.name = 'MAT_Cachoeira_Agua_Jogo';
+      injeta(mat, 'cachoeira', (sh) => {
+        sh.uniforms.uT = tCach;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vCa;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCa = uv;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+          varying vec2 vCa; uniform float uT;
+          float caH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float caN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+            return mix(mix(caH(i), caH(i+vec2(1,0)), f.x), mix(caH(i+vec2(0,1)), caH(i+vec2(1,1)), f.x), f.y); }`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            float caV = vCa.y * 6.0 - uT * 2.6;
+            float fios = caN(vec2(vCa.x * 26.0, caV)) * 0.6 + caN(vec2(vCa.x * 60.0, caV * 2.2 + 3.0)) * 0.4;
+            float branco = smoothstep(0.55, 0.85, fios) * 0.8 + smoothstep(0.78, 1.0, vCa.y) * 0.9 + smoothstep(0.08, 0.0, vCa.y) * 0.5;
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.99, 1.0), clamp(branco, 0.0, 1.0));`);
+      });
+      m.material = mat; m.castShadow = false;
+    } else if (m.material.name === 'MAT_Cachoeira_Espuma') {
+      m.material.emissive = new THREE.Color(0xbfe8ff); m.material.emissiveIntensity = 0.35;
+    }
+  });
+
   const grama = plantaGrama();
   const camAnt = new THREE.Vector3(1e9, 0, 0);
   let fatorAlc = 1;                         // graficos mais leves: tudo aparece mais perto
@@ -417,6 +483,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   let tRio = 0;
   function animaRio(dt, cam) {
     tRio += dt;
+    tCach.value = tRio;
     const t = tRio, cx = cam.x, cz = cam.z;
     for (const b of boiando) {
       b.lote.comeca();
@@ -474,55 +541,154 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     obj.position.set(0, 0, 0);
     obj.scale.setScalar(ESC_OBST);
     raiz.add(obj);
-    return { nome, obj, cfg: PROP[nome] || PROP.Cone, casa: [x, y, z, giro], x, y, z, vx: 0, vy: 0, vz: 0, w: new THREE.Vector3(), solto: false, agua: false };
+    return { nome, obj, cfg: PROP[nome] || PROP.Cone, casa: [x, y, z, giro], x, y, z, vx: 0, vy: 0, vz: 0, w: new THREE.Vector3(), solto: false, agua: false, quebrado: false };
   });
+
+  // tabuas e lascas do caixote que quebrou: voam, quicam no cais (ou boiam no rio) e somem depois de um tempo
+  const lascas = [];
+  const geoTabua = new THREE.BoxGeometry(1, 1, 1);
+  let matCaixote = null;
+  for (const o of obst) if (o.nome === 'Caixote' && !matCaixote) o.obj.traverse((m) => { if (m.isMesh && !matCaixote) matCaixote = m.material; });
+  function quebra(o, vx, vz, f) {
+    o.quebrado = true; o.solto = false; o.obj.visible = false;
+    const L = o.cfg.h * 1.1;
+    for (let k = 0; k < 11; k++) {
+      let ls = lascas.find((q) => !q.vivo);
+      if (!ls) {
+        const m = new THREE.Mesh(geoTabua, matCaixote || new THREE.MeshStandardMaterial({ color: 0xb07a40 }));
+        m.castShadow = true; m.receiveShadow = true;
+        raiz.add(m);
+        ls = { m, w: new THREE.Vector3(), v: new THREE.Vector3(), p: new THREE.Vector3() };
+        lascas.push(ls);
+      }
+      if (matCaixote) ls.m.material = matCaixote;
+      const tabua = k < 7;
+      ls.m.scale.set(tabua ? L : L * (0.2 + Math.random() * 0.25), L * (tabua ? 0.07 : 0.06), L * (tabua ? 0.24 : 0.12 + Math.random() * 0.1));
+      ls.p.set(o.x + (Math.random() - 0.5) * L, o.y + L * (0.2 + Math.random() * 0.7), o.z + (Math.random() - 0.5) * L);
+      const r = 0.45 + Math.random() * 0.8;
+      ls.v.set(vx * r + (Math.random() - 0.5) * 5, 2.5 + Math.random() * 3 + f * 0.25, vz * r + (Math.random() - 0.5) * 5);
+      ls.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(14 + f);
+      ls.m.position.copy(ls.p);
+      ls.m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      ls.m.visible = true; ls.vivo = true; ls.t = 0; ls.agua = false; ls.r = ls.m.scale.y * 0.5;
+    }
+  }
+  // lascas da beirada quando o carro bate forte: pedacinhos de plastico vermelho e branco que voam
+  const matLasca = [new THREE.MeshStandardMaterial({ color: 0xd8262a, roughness: 0.35 }), new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.35 })];
+  for (const m of matLasca) visual.material(m);
+  P.faisca = (x, z, y, f) => {
+    const n = Math.min(9, 3 + Math.round(f / 3));
+    for (let k = 0; k < n; k++) {
+      let ls = lascas.find((q) => !q.vivo);
+      if (!ls) {
+        const m = new THREE.Mesh(geoTabua, matLasca[0]);
+        m.castShadow = true;
+        raiz.add(m);
+        ls = { m, w: new THREE.Vector3(), v: new THREE.Vector3(), p: new THREE.Vector3() };
+        lascas.push(ls);
+      }
+      ls.m.material = matLasca[k % 2];
+      const t = 0.12 + Math.random() * 0.14;
+      ls.m.scale.set(t, t * 0.6, t * 1.3);
+      ls.p.set(x, y + 0.4, z);
+      ls.v.set((Math.random() - 0.5) * (4 + f * 0.5), 2 + Math.random() * (2 + f * 0.3), (Math.random() - 0.5) * (4 + f * 0.5));
+      ls.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(25);
+      ls.m.position.copy(ls.p);
+      ls.m.visible = true; ls.vivo = true; ls.t = 3.5; ls.agua = false; ls.r = t * 0.3;
+    }
+  };
+  function passoLascas(dt) {
+    for (const ls of lascas) {
+      if (!ls.vivo) continue;
+      ls.t += dt;
+      if (ls.agua) {
+        ls.p.x += FX * A.vel * 0.5 * dt; ls.p.z += FZ * A.vel * 0.5 * dt;
+        ls.p.y = AGUA_Y + Math.sin(tRio * 1.7 + ls.t) * 0.03;
+      } else {
+        ls.v.y -= 26 * dt;
+        ls.p.addScaledVector(ls.v, dt);
+        const i = acha(ls.p.x, ls.p.z, P.foco, 4);
+        const noCais = i >= 0 && Math.abs(Q.d) <= MURO && ls.p.y > chao(i) - 0.6;
+        const piso = noCais ? chao(i) : fora(ls.p.x, ls.p.z);
+        if (!noCais && piso === AGUA_Y && ls.p.y <= AGUA_Y) { ls.agua = true; ls.v.set(0, 0, 0); continue; }
+        if (ls.p.y < piso + ls.r) {
+          ls.p.y = piso + ls.r;
+          if (ls.v.y < -2) ls.v.y *= -0.32; else ls.v.y = 0;
+          ls.v.x *= 0.6; ls.v.z *= 0.6;
+          ls.w.multiplyScalar(0.55);
+          // deita no chao
+          ls.m.rotation.x += (Math.round(ls.m.rotation.x / Math.PI) * Math.PI - ls.m.rotation.x) * Math.min(1, 8 * dt);
+          ls.m.rotation.z += (Math.round(ls.m.rotation.z / Math.PI) * Math.PI - ls.m.rotation.z) * Math.min(1, 8 * dt);
+        }
+        ls.m.rotation.x += ls.w.x * dt; ls.m.rotation.y += ls.w.y * dt; ls.m.rotation.z += ls.w.z * dt;
+      }
+      // depois de uns segundos afunda no cais / some
+      const fim = Math.max(0, ls.t - 6) / 1.2;
+      ls.m.position.set(ls.p.x, ls.p.y - fim * 0.6, ls.p.z);
+      if (fim >= 1) { ls.vivo = false; ls.m.visible = false; }
+    }
+  }
   function reiniciaObst() {
     for (const o of obst) {
       [o.x, o.y, o.z] = o.casa;
-      o.vx = o.vy = o.vz = 0; o.w.set(0, 0, 0); o.solto = false; o.agua = false;
+      o.vx = o.vy = o.vz = 0; o.w.set(0, 0, 0); o.solto = false; o.agua = false; o.quebrado = false;
+      o.obj.visible = true;
       o.obj.position.set(o.x, o.y, o.z);
       o.obj.rotation.set(0, o.casa[3], 0);
     }
   }
   reiniciaObst();
+  const reiniciaTudo = () => { reiniciaObst(); for (const ls of lascas) { ls.vivo = false; ls.m.visible = false; } };
   const up = new THREE.Vector3(), alvoUp = new THREE.Vector3(), qd = new THREE.Quaternion(), qt = new THREE.Quaternion();
   /**
    * brinquedos soltos: batem no carro (caixa de meia largura HW e meio comprimento HL), voam, quicam e tombam.
    * Os que caem do cais vao parar na agua: boiam e descem o rio devagar.
    * c = carro; yCarro = altura da parte de baixo dele; bater(forca, tipo de som) avisa cada pancada
    */
-  function passoObst(dt, c, HW, HL, yCarro, bater) {
-    const sn = Math.sin(c.psi), cs = Math.cos(c.psi);
-    for (const o of obst) {
-      const r = o.cfg.r;
+  /** o carro c (x, z, psi, v) contra um brinquedo: empurra, chuta para longe, quebra o caixote */
+  function colide(o, c, HW, HL, yCarro, bater) {
+    const r = o.cfg.r, sn = Math.sin(c.psi), cs = Math.cos(c.psi);
       if (!o.agua && yCarro < o.y + o.cfg.h && yCarro + 3 > o.y) {
-        const dx = o.x - c.x, dz = o.z - c.z;
-        if (Math.abs(dx) < 6 && Math.abs(dz) < 6) {
-          const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-          let nx = lx - limita(lx, -HW, HW), nz = lz - limita(lz, -HL, HL);
-          const dist = Math.hypot(nx, nz);
-          if (dist < r) {
-            let sai = r - dist;
-            if (dist < 1e-4) { nx = 0; nz = lz >= 0 ? 1 : -1; sai = r + HL - Math.abs(lz); }   // ja esta dentro do carro: sai pela frente ou por tras
-            else { nx /= dist; nz /= dist; }
-            const wx = nx * cs + nz * sn, wz = -nx * sn + nz * cs;       // normal no mundo, do carro para o brinquedo
-            o.x += wx * sai; o.z += wz * sai;
-            const vn = c.v * (sn * wx + cs * wz);                        // quanto o carro vem para cima dele
-            if (vn > 0.25) {
-              const f = Math.min(vn, 20);
-              // sai para a frente e para o lado em que estava (senao o carro vai chutando ele pela reta inteira)
-              const lado = (lx >= 0 ? 1 : -1) * (0.35 + Math.random() * 0.5) * f;
-              o.vx = wx * f * 1.05 + sn * c.v * 0.25 + cs * lado;
-              o.vz = wz * f * 1.05 + cs * c.v * 0.25 - sn * lado;
-              o.vy = 1.6 + f * 0.38 * (0.7 + Math.random() * 0.6);
-              o.w.set(wz, (Math.random() - 0.5) * 1.5, -wx).multiplyScalar(f * 1.1);
-              o.solto = true;
-              c.v *= 1 - o.cfg.peso * Math.min(1, f / 6);
-              bater(f * (0.6 + o.cfg.peso * 3), o.cfg.som);
-            }
+      const dx = o.x - c.x, dz = o.z - c.z;
+      if (Math.abs(dx) < 6 && Math.abs(dz) < 6) {
+        const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+        let nx = lx - limita(lx, -HW, HW), nz = lz - limita(lz, -HL, HL);
+        const dist = Math.hypot(nx, nz);
+        if (dist < r) {
+          let sai = r - dist;
+          if (dist < 1e-4) { nx = 0; nz = lz >= 0 ? 1 : -1; sai = r + HL - Math.abs(lz); }   // ja esta dentro do carro: sai pela frente ou por tras
+          else { nx /= dist; nz /= dist; }
+          const wx = nx * cs + nz * sn, wz = -nx * sn + nz * cs;       // normal no mundo, do carro para o brinquedo
+          o.x += wx * sai; o.z += wz * sai;
+          const vn = c.v * (sn * wx + cs * wz);                        // quanto o carro vem para cima dele
+          if (vn > 0.25) {
+            const f = Math.min(vn, 20);
+            // sai para a frente e para o lado em que estava (senao o carro vai chutando ele pela reta inteira)
+            const lado = (lx >= 0 ? 1 : -1) * (0.35 + Math.random() * 0.5) * f;
+            const voa = o.cfg.voa || 1;
+            o.vx = (wx * f * 1.05 + sn * c.v * 0.25 + cs * lado) * voa;
+            o.vz = (wz * f * 1.05 + cs * c.v * 0.25 - sn * lado) * voa;
+            o.vy = (1.6 + f * 0.38 * (0.7 + Math.random() * 0.6)) * voa * (voa > 1 ? 1.25 : 1);
+            o.w.set(wz, (Math.random() - 0.5) * 1.5, -wx).multiplyScalar(f * 1.1 * voa);
+            o.solto = true;
+            c.v *= 1 - o.cfg.peso * Math.min(1, f / 6);
+            bater(f * (0.6 + o.cfg.peso * 3) + (voa > 1 ? 4 : 0), o.cfg.som);
+            if (o.cfg.quebra && f > 1.2) { quebra(o, o.vx, o.vz, f); return; }
           }
         }
       }
+    }
+  }
+  /** um rival (ou outro carro qualquer) contra os brinquedos, sem andar a fisica deles */
+  P.colideObst = (c, HW, HL, yCarro, bater) => { for (const o of obst) if (!o.quebrado && o.solto === false) colide(o, c, HW, HL, yCarro, bater); };
+  function passoObst(dt, c, HW, HL, yCarro, bater) {
+    const sn = Math.sin(c.psi), cs = Math.cos(c.psi);
+    passoLascas(dt);
+    for (const o of obst) {
+      if (o.quebrado) continue;
+      colide(o, c, HW, HL, yCarro, bater);
+      if (o.quebrado) continue;
+      const r = o.cfg.r;
       if (!o.solto) continue;
       if (o.agua) {
         // boiando: sobe e desce, gira devagar e vai com a correnteza
@@ -583,7 +749,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
       o.obj.position.set(o.x, o.y, o.z);
     }
   }
-  P.obst = obst; P.passoObst = passoObst; P.reiniciaObst = reiniciaObst;
+  P.obst = obst; P.passoObst = passoObst; P.reiniciaObst = reiniciaTudo;
 
   // ------------------------------------------------ casa de palafitas (tamanho real x K)
   const casa = new THREE.Group();
@@ -595,6 +761,16 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   casaM.position.set(0, 0, 0);
   casa.add(casaM);
   P.casa = casa;
+  if (CC && visual.casaSol) visual.casaSol(CC);
+  if (CC) {
+    // la dentro: a luz dos lampioes (quente, sem sombra) para o comodo nao ficar no breu
+    for (const z of [-0.95, 0.5]) {
+      const l = new THREE.PointLight(0xffc27a, 260, 34, 1.6);
+      l.position.set(0, CC.teto - 0.25 * K, z * K);
+      casa.parent.add(l);
+      l.position.add(casa.position);
+    }
+  }
 
   // a agua do rio (superficie, cor por baixo d'agua e as causticas no fundo)
   if (visual.agua) P.agua = visual.agua(A, MAPA);

@@ -6,6 +6,17 @@ realista e traço preto de desenho.
 
 **Jogar:** https://game-three-omega-54.vercel.app (Vercel) · https://gustavoribassilestrino.github.io/game/ (GitHub Pages)
 
+## A corrida
+
+Oito carrinhos (você e sete rivais: Kai, Lucas, Bruno, Ana, Theo, Bia e Davi), três voltas. Todos largam em grid
+atrás da linha; aperte qualquer tecla e vem a contagem 3-2-1-VAI!. Os rivais freiam antes das curvas fechadas,
+trocam de faixa para ultrapassar, usam turbo nas retas, voam nos tombos e trombam com você. No fim aparece o
+resultado com o tempo de cada um e a sua melhor volta. A trilha sonora toca durante a corrida (`assets/som/trilha.mp3`).
+
+O painel segue a referência: posição e classificação em cima à esquerda, volta e cronômetro em cima à direita,
+velocímetro com a marcha embaixo no meio e o minimapa embaixo à esquerda. A engrenagem (ou Esc) abre as
+configurações e pausa: gráficos, volume da música e dos efeitos, câmera e recomeçar.
+
 ## Controles
 
 | Tecla | Ação |
@@ -15,27 +26,42 @@ realista e traço preto de desenho.
 | Shift (segurar) | turbo: liga enquanto segura, desliga ao soltar |
 | Espaço | freio de mão |
 | H | buzina |
-| M | liga / desliga a música |
 | G | qualidade dos gráficos (ultra → alto → leve) |
 | C | troca a câmera (perseguição → de perto → de cima) |
-| R | volta para a largada |
+| R | recomeça a corrida |
+| Esc | configurações (pausa) |
+| Mouse | olha em volta do carro (3 s sem mexer, a câmera volta para trás dele) · clique trava o ponteiro · rolagem = zoom |
 
 O turbo tem uma carga (a barra embaixo da velocidade): gasta enquanto o Shift está apertado e
 enche de novo devagar quando solta. Se gastar tudo, só liga de novo depois de soltar e a barra
 encher um pouco. Com ele o teto de velocidade sobe e sai fogo do escapamento.
 
-O ponteiro do mouse some durante a corrida: é tudo no teclado. No celular aparecem botões na tela
+O ponteiro do mouse some durante a corrida; mexer o mouse gira a câmera em volta do carro. No celular aparecem botões na tela
 (o ⚡ é o turbo).
 
 ## A pista
 
-Um cais de 488 unidades de volta, colado na casa: reta comprida pela esquerda (largada), meia-volta
-em torno do píer, um S, a curva da direita, o lado de trás em terra firme com dois grampos
-fechados, a lombada de trás e a volta. Tem quatro subidas e descidas (lá em cima, em alta, o
-carrinho voa um pouco) e trechos sobre o rio, sobre o raso e sobre a margem. Zebras vermelhas e
-brancas nas beiradas, postes com corda, lampiões, setas e o pórtico de largada. Pelo caminho há
-cones, pneus, barris, caixotes e uma barreira: o carro derruba, e o que cai do cais boia e desce o
-rio. Passe pelo pórtico para começar a contar a volta; o melhor tempo fica salvo no navegador.
+Uma volta de 1404 unidades (uns 65 s), bem mais difícil que a primeira:
+
+- a reta da largada pela esquerda da casa e a meia-volta em volta do píer;
+- a rampa que sobe no deque, **entra pela porta da frente, atravessa a casa por dentro** (mesa, prateleiras,
+  barris, lampiões acesos) e sai pela porta dos fundos, despencando do deque de trás;
+- o trecho em terra: subida em curva, o morro grande com tombo, o S lá em cima, o grampo alto, a descida brava,
+  a chicane, as costelas, o salto do morro da margem;
+- a reta comprida por cima do rio, com a ponte que faz o carro voar;
+- o **túnel de vidro no fundo do rio**: a pista mergulha 10 unidades abaixo da água, passa por baixo dos corais e
+  dos peixes e sobe de volta.
+
+Meio-fio vermelho e branco corrido dos dois lados (sem vão). Pelo caminho há cones, pneus, barris, caixotes e uma
+barreira: **os caixotes quebram em tábuas** e **os pneus saem voando**. Bater forte na beirada joga o carro de volta
+(quica, a carroceria chacoalha, voam lascas). A gravidade é pesada: no alto dos morros e na subida os pneus seguram
+menos e o carro sai de frente nas curvas. O minimapa no canto mostra a pista (o túnel em azul, a casa em marrom),
+a chegada e o carro.
+
+Em volta: árvores redondas de copa fofa, moitas com flores roxas, capim, pedras com musgo, palmeirais, aguapés e
+vitórias-régias com flor na água azul, uma cachoeira na margem esquerda (de frente para a reta da ponte), a mata
+fechada até o horizonte e a serra azulada lá longe. Sol da tarde forte e baixo, cores bem saturadas, e o sol entra
+em fachos com poeira pelas frestas da parede da casa.
 
 O rio corre de verdade: a superfície tem ondinhas descendo com a correnteza, reflete o céu e
 brilha no sol, e é quase transparente olhando de cima. Lá embaixo a cor vai ficando turquesa
@@ -51,20 +77,21 @@ leves os corais, as plantas e as árvores aparecem só mais perto).
 ## Como é feito
 
 - `index.html`, `style.css`, `main.js` — o jogo (three.js via CDN, sem build): física, turbo,
-  câmera, painel.
+  câmera, a corrida. `hud.js` — o painel. `corrida.js` — os rivais.
 - `visual.js` — céu, sol, sombras em cascata, oclusão de ambiente, traço preto de desenho
   (contorno por profundidade e normais), a água do rio (ondinhas, reflexo, espuma no raso),
   a cor e as cáusticas debaixo d'água, brilho, nitidez e o detalhe procedural dos materiais.
 - `pista.js` — monta o circuito a partir de `assets/pista/circuito.json`, responde altura e
   limites da pista para a física, mostra os corais e as plantas só perto da câmera, anima o que
   boia, as folhas e os peixes, e cuida dos objetos que o carro derruba.
-- `som.js` — motor V8 com marchas, turbo, freio, batidas, o "tchibum" na água, o barulho do rio,
-  buzina e a trilha de desenho animado, tudo sintetizado na hora (WebAudio), sem arquivos de áudio.
+- `som.js` — motor com marchas, turbo, freio, batidas (caixote quebrando, pneu, pancada na beirada), o
+  "tchibum" na água, o rio, buzina e o eco dentro da casa e do túnel, tudo sintetizado na hora (WebAudio), sem
+  arquivos de áudio. Sem música de fundo.
 - `assets/monster_caixa.glb` — o carrinho. `assets/pista/*.glb` — o cais, o leito do rio e tudo
   o que fica nele, os acessórios e a casa.
 - `blender/build_monster_caixa.py` — monta o carrinho no Blender por script.
-- `blender/pista/` — scripts do Blender: `contorno_casa.py` desenha o traçado (retas e arcos em
-  volta da casa), `build_casa_rio.py` modela a casa de palafitas, `build_rio.py` faz o cais, o
+- `blender/pista/` — scripts do Blender: `contorno_casa.py` desenha o traçado (retas e arcos: pela
+  casa, pela margem, pela frente e pelo túnel; `mapa_pista.py` desenha o mapa visto de cima para conferir), `build_casa_rio.py` modela a casa de palafitas, `build_rio.py` faz o cais, o
   leito, as margens, os corais, os peixes e o `circuito.json`, e `build_tudo.py` refaz e exporta tudo.
 
 Rodar localmente: `python -m http.server 8123` nesta pasta e abrir http://localhost:8123.

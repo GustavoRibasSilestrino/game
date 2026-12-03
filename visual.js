@@ -113,13 +113,32 @@ const RECEITAS = [
 const AG = {
   uAgT: { value: 0 }, uAgY: { value: 0 }, uAgLiga: { value: 0 },
   uAgFluxo: { value: new THREE.Vector2(0, 1) }, uAgVel: { value: 2 },
-  uAgAbs: { value: new THREE.Vector3(0.034, 0.0125, 0.0095) },     // o quanto a agua come de vermelho, verde e azul por unidade
-  uAgCor: { value: new THREE.Color().setRGB(0.020, 0.150, 0.165) }, // a cor da propria agua (a luz espalhada nela)
+  uAgAbs: { value: new THREE.Vector3(0.070, 0.020, 0.0075) },      // o quanto a agua come de vermelho, verde e azul por unidade
+  uAgCor: { value: new THREE.Color().setRGB(0.010, 0.16, 0.40) },  // a cor da propria agua (a luz espalhada nela): azul vivo
   uAgSol: { value: new THREE.Color().setRGB(1.0, 0.95, 0.80) },
+  // o tunel de vidro: reta (x0, z0) -> (x1, z1), raio do tubo e a altura do tabuleiro em 48 pontos dela
+  uTunA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTunR: { value: 0 }, uTunH: { value: new Float32Array(48) },
+  uCamTun: { value: 0 },
 };
 const GLSL_CAUSTICA = `
 uniform float uAgT; uniform float uAgY; uniform float uAgLiga; uniform vec2 uAgFluxo; uniform float uAgVel;
 uniform vec3 uAgAbs; uniform vec3 uAgCor; uniform vec3 uAgSol;
+uniform vec4 uTunA; uniform float uTunR; uniform float uTunH[48]; uniform float uCamTun;
+// > 0 dentro do tubo de vidro (ar): o ponto p esta acima do tabuleiro do tunel e dentro do arco
+float agNoTunel(vec3 p){
+  if (uTunR <= 0.0) return 0.0;
+  vec2 a = uTunA.xy, b = uTunA.zw, ab = b - a;
+  float t = dot(p.xz - a, ab) / dot(ab, ab);
+  if (t < 0.0 || t > 1.0) return 0.0;
+  float f = t * 47.0; int i = int(floor(f)); float fr = f - float(i);
+  float y0 = 0.0, y1 = 0.0;
+  for (int k = 0; k < 48; k++) { if (k == i) y0 = uTunH[k]; if (k == min(i + 1, 47)) y1 = uTunH[k]; }
+  float yd = mix(y0, y1, fr);
+  float h = p.y - yd;
+  if (h < -1.3 || h > uTunR) return 0.0;
+  float d = abs(dot(p.xz - a, normalize(vec2(-ab.y, ab.x))));
+  return d < sqrt(max(uTunR * uTunR - max(h, 0.0) * max(h, 0.0), 0.0)) + 0.15 ? 1.0 : 0.0;
+}
 // rede de luz que as ondinhas fazem no fundo (iteracao "tileable water caustic"; repete a cada 1 unidade de p)
 float agCaustica(vec2 p, float t){
   vec2 q = mod(p * 6.2831853, 6.2831853) - 250.0;
@@ -153,6 +172,7 @@ function submerso(mat) {
       .replace('#include <opaque_fragment>', `
         if (uAgLiga > 0.5 && vAgW.y < uAgY) {
           float agProf = uAgY - vAgW.y;
+          float agTub = agNoTunel(vAgW);
           vec3 agN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
           // causticas: mais fortes no raso e no que esta virado para cima; andam com a correnteza
           vec2 agP1 = vAgW.xz * 0.085 - uAgFluxo * uAgT * uAgVel * 0.012;
@@ -161,11 +181,13 @@ function submerso(mat) {
           float agC = min(agCaustica(agP1, uAgT * 0.42), agCaustica(agP2, uAgT * 0.5 + 3.0)) * 1.6
                     + agCaustica(agP2, uAgT * 0.5 + 3.0) * 0.35;
           agC *= agSome * clamp(agN.y * 0.8 + 0.2, 0.0, 1.0) * exp(-agProf * 0.04) * smoothstep(0.0, 0.5, agProf);
-          outgoingLight += diffuseColor.rgb * uAgSol * agC * 5.0;
+          outgoingLight += diffuseColor.rgb * uAgSol * agC * (agTub > 0.5 ? 2.0 : 5.0);
           // a agua entre o olho e o ponto (e a que a luz do sol atravessou para chegar ate ele)
           float agL = length(vAgW - cameraPosition);
           float agCam = cameraPosition.y > uAgY ? agL * agProf / max(cameraPosition.y - vAgW.y, 1e-3) : agL;
-          vec3 agT = exp(-uAgAbs * (agCam + agProf * 0.7));
+          if (uCamTun > 0.5) agCam = agTub > 0.5 ? 0.0 : max(0.0, agL - uTunR * 0.9);     // olhando de dentro do tubo
+          else if (agTub > 0.5) agCam *= 0.35;                                             // o tubo, visto de fora
+          vec3 agT = exp(-uAgAbs * (agCam + agProf * (agTub > 0.5 ? 0.12 : 0.7)));
           outgoingLight = outgoingLight * agT + uAgCor * (1.0 - agT);
         }
         #include <opaque_fragment>`);
@@ -177,7 +199,7 @@ function submerso(mat) {
  * ondinhas descendo com a correnteza, brilho do sol e espuma onde a agua fica rasa (beiradas e pedras)
  */
 function aguaMaterial(mapaTex, ret) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1a8f95, roughness: 0.035, metalness: 0, transparent: true, premultipliedAlpha: true, envMapIntensity: 1.15 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0x1c9be8, roughness: 0.035, metalness: 0, transparent: true, premultipliedAlpha: true, envMapIntensity: 1.25 });
   mat.name = 'MAT_Agua_Rio';
   injeta(mat, 'agua-rio', (sh) => {
     Object.assign(sh.uniforms, AG, { uMapa: { value: mapaTex }, uRet: { value: ret } });
@@ -199,6 +221,7 @@ function aguaMaterial(mapaTex, ret) {
                + agN2(mat2(0.6, 0.8, -0.8, 0.6) * p * 1.25 + vec2(-uAgT * 0.55, uAgT * 0.35)) * 0.15;
         }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (agNoTunel(vAgW) > 0.5) discard;
         {
           float agD = length(vAgW - cameraPosition);
           float e = 0.06 + agD * 0.004;
@@ -216,7 +239,7 @@ function aguaMaterial(mapaTex, ret) {
         float agEsp = (1.0 - smoothstep(0.05, 0.85, agProf)) * smoothstep(0.35, 0.75, agN2(agE) * 0.6 + agN2(agE * 2.7) * 0.4 + 0.25 * (1.0 - smoothstep(0.0, 0.4, agProf)));
         vec3 agCorpo = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
         vec3 agBrilho = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
-        float agA = mix(0.035, 0.85, agFres) * mix(0.45, 1.0, smoothstep(0.3, 6.0, agProf));
+        float agA = mix(0.16, 0.88, agFres) * mix(0.35, 1.0, smoothstep(0.3, 6.0, agProf));
         // a luz que as ondinhas juntam aparece de leve na propria superficie, no raso
         float agCa = agCaustica(vAgW.xz * 0.11 - uAgFluxo * uAgT * uAgVel * 0.015, uAgT * 0.5) * (1.0 - smoothstep(0.5, 5.0, agProf));
         agBrilho += uAgSol * agCa * 0.05;
@@ -277,6 +300,23 @@ function ceuAzul() {
   m.renderOrder = -1;
   return m;
 }
+
+// ----------------------------------------------------------------------- cor
+/** o "grade" final: saturacao bem viva (puxando mais o que esta apagado), contraste e um toque quente no claro */
+const COR = {
+  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.3 }, uVib: { value: 0.45 }, uCont: { value: 1.07 }, uQuente: { value: 1.0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uSat; uniform float uVib; uniform float uCont; uniform float uQuente; varying vec2 vUv;
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+      c = mix(vec3(l), c, uSat + uVib * (1.0 - smoothstep(0.0, 0.6, sat)));
+      c = (c - 0.5) * uCont + 0.5 + 0.02;
+      c *= mix(vec3(1.0), vec3(1.035, 1.0, 0.95), uQuente * smoothstep(0.35, 1.0, l));
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }`,
+};
 
 // ------------------------------------------------------------------- nitidez
 const NITIDEZ = {
@@ -381,12 +421,12 @@ export const NIVEIS = ['ultra', 'alto', 'leve'];
 
 export function criarVisual(renderer, scene, camera) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.62;
+  renderer.toneMappingExposure = 0.74;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   // sol da tarde, pela frente e pela direita da casa
-  const elev = THREE.MathUtils.degToRad(47), azim = THREE.MathUtils.degToRad(38);
+  const elev = THREE.MathUtils.degToRad(33), azim = THREE.MathUtils.degToRad(38);     // sol mais baixo: sombras compridas e bem marcadas
   const dirSol = new THREE.Vector3(Math.sin(azim) * Math.cos(elev), Math.sin(elev), Math.cos(azim) * Math.cos(elev));
 
   // ceu azul com nuvens
@@ -409,7 +449,7 @@ export function criarVisual(renderer, scene, camera) {
     chao.position.y = -6;
     cena.add(s2, chao);
     scene.environment = pm.fromScene(cena, 0, 1, 2000).texture;
-    scene.environmentIntensity = 0.62;
+    scene.environmentIntensity = 0.5;
     pm.dispose();
   }
 
@@ -418,16 +458,16 @@ export function criarVisual(renderer, scene, camera) {
   csm = new CSM({
     camera, parent: scene, cascades: 4, maxFar: 520, mode: 'custom', shadowMapSize: 2048,
     customSplitsCallback: (n, near, far, breaks) => { breaks.push(0.04, 0.125, 0.36, 1.0); },
-    lightDirection: dirSol.clone().negate(), lightIntensity: 4.4, lightNear: 1, lightFar: 1400, lightMargin: 320,
+    lightDirection: dirSol.clone().negate(), lightIntensity: 6.4, lightNear: 1, lightFar: 1400, lightMargin: 320,
   });
   csm.fade = true;
   csm.lights.forEach((l, i) => {
-    l.color.set(0xfff1d6);
+    l.color.set(0xffe3b8);
     l.shadow.bias = -0.00012 * (i + 1);
     l.shadow.normalBias = [0.012, 0.03, 0.08, 0.22][i];
     l.shadow.autoUpdate = false;        // quem decide quando redesenhar cada cascata e o render() la embaixo
   });
-  const preenche = new THREE.DirectionalLight(0xbcd8ff, 0.35);      // contraluz bem fraca, so para abrir as sombras
+  const preenche = new THREE.DirectionalLight(0xbcd8ff, 0.16);      // contraluz bem fraca, so para abrir as sombras
   preenche.position.copy(dirSol).multiplyScalar(-1).setY(0.5);
   scene.add(preenche);
 
@@ -455,13 +495,15 @@ export function criarVisual(renderer, scene, camera) {
   const brilho = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.16, 0.55, 2.4);
   composer.addPass(brilho);
   composer.addPass(new OutputPass());
+  const cor = new ShaderPass(COR);
+  composer.addPass(cor);
   const nitidez = new ShaderPass(NITIDEZ);
   composer.addPass(nitidez);
 
   let nivel = 'ultra', larg = 4, alt = 4, quadroN = 0;
   const ENV0 = scene.environmentIntensity, PRE0 = preenche.intensity, EXP0 = renderer.toneMappingExposure;
   let penumbra = 0, comodo = null;        // 0 = la fora, 1 = a camera esta dentro do quarto
-  const CADA = [1, 1, 2, 4];             // as cascatas de longe mudam devagar: nao precisam de todo quadro
+  const CADA = [1, 1, 1, 2];             // so a cascata mais longe pula quadro (senao a sombra 'nada' com o carro andando)
   const feitos = new WeakSet();
 
   const V = {
@@ -552,18 +594,69 @@ export function criarVisual(renderer, scene, camera) {
       }
       comodo = { foco, raios, x0: q.x0 * K, x1: q.x1 * K, z0: q.z0 * K, z1: q.z1 * K, piso, teto: q.y1 * K };
     },
+    /**
+     * Os fachos de sol que entram pelas frestas e pela porta da casa (cc = corredor_casa do circuito, ja em unidades
+     * do jogo): laminas de luz com poeira boiando, da abertura ate o assoalho na direcao do sol; com a camera la
+     * dentro o comodo escurece um pouco e os fachos ficam fortes (o brilho estoura neles).
+     */
+    casaSol(cc) {
+      const piso = cc.piso;
+      const raios = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+        uniforms: { uForca: { value: 0.12 }, uT: { value: 0 } },
+        vertexShader: `attribute float aT; varying float vT; varying vec3 vW;
+          void main(){ vT = aT; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
+        fragmentShader: `varying float vT; varying vec3 vW; uniform float uForca; uniform float uT;
+          float h(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+          float n(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+            return mix(mix(mix(h(i), h(i+vec3(1,0,0)), f.x), mix(h(i+vec3(0,1,0)), h(i+vec3(1,1,0)), f.x), f.y),
+                       mix(mix(h(i+vec3(0,0,1)), h(i+vec3(1,0,1)), f.x), mix(h(i+vec3(0,1,1)), h(i+vec3(1,1,1)), f.x), f.y), f.z); }
+          void main(){
+            float poeira = 0.55 + 0.9 * n(vW * 0.35 + vec3(uT * 0.08, -uT * 0.05, uT * 0.06));
+            float grao = smoothstep(0.82, 0.98, n(vW * 2.6 + vec3(0.0, -uT * 0.4, uT * 0.2)));    // ciscos brilhando
+            float a = uForca * (poeira + grao * 2.5) * smoothstep(0.0, 0.08, vT) * (1.0 - 0.75 * vT);
+            gl_FragColor = vec4(vec3(1.0, 0.86, 0.58) * a, 1.0);
+          }`,
+      });
+      const pos = [], at = [], idx = [];
+      const lamina = (p0, p1) => {
+        const b = pos.length / 3;
+        for (const p of [p0, p1]) {
+          const t = (p[1] - piso - 0.2) / dirSol.y;
+          pos.push(p[0], p[1], p[2], p[0] - dirSol.x * t, p[1] - dirSol.y * t, p[2] - dirSol.z * t);
+          at.push(0, 1);
+        }
+        idx.push(b, b + 1, b + 3, b, b + 3, b + 2);
+      };
+      const abre = (eixo, plano, u0, u1, y0, y1, nu, nv) => {
+        const pt = (u, y) => (eixo === 'z' ? [u, y, plano] : [plano, y, u]);
+        for (let i = 0; i < nu; i++) { const u = u0 + (u1 - u0) * (i + 0.5) / nu; lamina(pt(u, y0), pt(u, y1)); }
+        for (let i = 0; i < nv; i++) { const y = y0 + (y1 - y0) * (i + 0.5) / nv; lamina(pt(u0, y), pt(u1, y)); }
+      };
+      for (const [eixo, plano, u0, u1, y0, y1] of cc.frestas || []) abre(eixo, plano, u0, u1, y0, y1, 3, 10);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('aT', new THREE.Float32BufferAttribute(at, 1));
+      g.setIndex(idx);
+      const feixe = new THREE.Mesh(g, raios);
+      feixe.frustumCulled = false; feixe.renderOrder = 5;
+      scene.add(feixe);
+      semAO.push(feixe);
+      // (as manchas de sol no assoalho saem da sombra do proprio sol, que passa pelas frestas de verdade)
+      comodo = { foco: null, raios, x0: cc.x0, x1: cc.x1, z0: cc.z0, z1: cc.z1, piso, teto: cc.teto, casa: true };
+    },
     /** chamado a cada quadro: escurece o ambiente quando a camera esta dentro do quarto (so sobram a lampada e o sol da janela) */
     ambiente(dt) {
       if (!comodo) return;
       const p = camera.position, c = comodo;
       const dentro = p.x > c.x0 && p.x < c.x1 && p.z > c.z0 && p.z < c.z1 && p.y > c.piso && p.y < c.teto + 6;
       penumbra += ((dentro ? 1 : 0) - penumbra) * Math.min(1, dt * 2.2);
-      scene.environmentIntensity = ENV0 * (1 - 0.74 * penumbra);
+      scene.environmentIntensity = ENV0 * (1 - (c.casa ? 0.5 : 0.74) * penumbra);
       preenche.intensity = PRE0 * (1 - 0.85 * penumbra);
-      renderer.toneMappingExposure = EXP0 * (1 + 0.16 * penumbra);
-      c.raios.uniforms.uForca.value = 0.018 + 0.017 * penumbra;
+      renderer.toneMappingExposure = EXP0 * (1 + (c.casa ? 0.1 : 0.16) * penumbra);
+      c.raios.uniforms.uForca.value = c.casa ? 0.05 + 0.09 * penumbra : 0.018 + 0.017 * penumbra;
       // a sombra da lampada: todo quadro la dentro, de vez em quando la fora
-      if (penumbra > 0.02 ? quadroN % 2 === 0 : quadroN % 45 === 0) c.foco.shadow.needsUpdate = true;
+      if (c.foco && (penumbra > 0.02 ? quadroN % 2 === 0 : quadroN % 45 === 0)) c.foco.shadow.needsUpdate = true;
     },
     qualidade(q) {
       nivel = q;
@@ -609,7 +702,36 @@ export function criarVisual(renderer, scene, camera) {
       agua.userData.traco = true;     // no traco ela entra (o fundo fica macio, sem linhas, e a beira da margem ganha linha)
       scene.add(agua);
       semAO.push(agua);               // na oclusao nao: o fundo e os corais continuam com a sombra de contato deles
+      // a mesma agua vista por baixo (de dentro do tunel): um teto claro, verde-agua, que brilha onde o sol bate
+      const baixo = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.22, 0.62, 0.62), transparent: true, opacity: 0.72,
+        side: THREE.BackSide, depthWrite: false, fog: false });
+      injeta(baixo, 'agua-baixo', (sh) => {
+        Object.assign(sh.uniforms, AG);
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vAgW;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAgW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vAgW;\n' + GLSL_CAUSTICA)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            if (agNoTunel(vAgW) > 0.5) discard;
+            float agC = agCaustica(vAgW.xz * 0.07 - uAgFluxo * uAgT * uAgVel * 0.012, uAgT * 0.45);
+            diffuseColor.rgb += vec3(0.55, 0.85, 0.8) * agC * 0.9;`);
+      });
+      const teto = new THREE.Mesh(geo, baixo);
+      teto.position.copy(agua.position);
+      teto.name = 'agua-por-baixo';
+      teto.renderOrder = 1;
+      scene.add(teto);
+      semAO.push(teto);
       return agua;
+    },
+    /** avisa se a camera esta dentro do tubo (dai o que esta la fora fica verde-agua e o de dentro nao) */
+    camNoTunel(dentro) { AG.uCamTun.value = dentro ? 1 : 0; },
+    /** o tunel de vidro: a agua some de dentro dele e o que esta dentro nao ganha a cor da agua */
+    tunel({ x0, z0, x1, z1, R, alts }) {
+      AG.uTunA.value.set(x0, z0, x1, z1);
+      AG.uTunR.value = R;
+      AG.uTunH.value.set(alts);
     },
     /**
      * Grama de fio: o material dos tufos (cada copia e um tufo de fios finos). Os fios balancam com o vento

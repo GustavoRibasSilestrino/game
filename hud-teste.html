@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Teste do HUD</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* cenário de mentira, colorido como o jogo */
+    #cena { position: fixed; inset: 0; overflow: hidden;
+      background: linear-gradient(#4fb6ff 0%, #8fd6ff 48%, #6fd36a 48.2%, #3fae4c 100%); }
+    #cena .sol { position: absolute; right: 18%; top: 9%; width: 110px; height: 110px; border-radius: 50%; background: #ffe066; box-shadow: 0 0 60px #fff3a0; }
+    #cena .morro { position: absolute; bottom: 52%; border-radius: 50% 50% 0 0; background: #58c95e; }
+    #cena .pista { position: absolute; left: 50%; bottom: 0; width: 70%; height: 52%; transform: translateX(-50%);
+      clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); background: repeating-linear-gradient(#ff6b6b 0 40px, #ffffff 40px 80px); opacity: .9; }
+    #cena .casa { position: absolute; left: 8%; bottom: 46%; width: 160px; height: 120px; background: #ffb347; border-radius: 10px; }
+    #cena .casa::before { content: ""; position: absolute; left: -10px; right: -10px; top: -60px; height: 60px; background: #e0483e; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+    #teste { position: fixed; right: 12px; top: 50%; transform: translateY(-50%); z-index: 4; display: flex; flex-direction: column; gap: 6px; }
+    #teste button { font: 600 12px system-ui; padding: 6px 10px; border-radius: 8px; border: 0; background: #fffc; color: #222; cursor: pointer; }
+    @media (max-width: 720px) { #teste { top: auto; bottom: 330px; transform: none; } #teste button { padding: 4px 8px; font-size: 11px; } }
+  </style>
+</head>
+<body>
+  <div id="cena"><div class="morro" style="left:-5%;width:45%;height:22%"></div><div class="morro" style="left:55%;width:55%;height:16%"></div>
+    <div class="sol"></div><div class="casa"></div><div class="pista"></div></div>
+
+  <div id="hud" class="hud" hidden></div>
+
+  <div id="toque" hidden>
+    <div class="lado esq">
+      <button data-k="KeyA" aria-label="Virar para a esquerda"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button data-k="KeyD" aria-label="Virar para a direita"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+    <div class="lado dir">
+      <button data-k="KeyH" class="buzina" aria-label="Buzina"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10v4h3l7.5 5V5L6.5 10z"/><path d="M17 9a4 4 0 0 1 0 6M19.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
+      <button data-k="ShiftLeft" class="turbo-btn" aria-label="Turbo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 4.5 13.5h6.5L10 22l9-11.5h-6.5z" fill="currentColor"/></svg></button>
+      <button data-k="KeyS" aria-label="Freio e ré"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></button>
+      <button data-k="KeyW" aria-label="Acelerar"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7"/></svg></button>
+    </div>
+  </div>
+
+  <div id="teste">
+    <button data-t="contagem">Contagem</button>
+    <button data-t="aviso">Aviso</button>
+    <button data-t="config">Configurações</button>
+    <button data-t="resultado">Resultado</button>
+    <button data-t="toque">Botões de toque</button>
+    <button data-t="pausa">Pausar animação</button>
+  </div>
+
+  <script type="module">
+    import { Hud } from './hud.js';
+
+    const log = (...a) => console.log('[hud]', ...a);
+    const hud = new Hud({ nivelGraficos: 'alto', volMusica: 0.6, volEfeitos: 0.8, modoCamera: 0, aoMudar: (k, v) => log(k, v) });
+    hud.mostra(true);
+    window.hud = hud;
+
+    // pista falsa: um oval torto (começa em z mínimo indo para +z, como a reta da largada)
+    const N = 240, pontos = [];
+    const curva = (t) => [70 * Math.sin(t) + 22 * Math.sin(2 * t), -110 * Math.cos(t) + 18 * Math.sin(3 * t)];
+    for (let i = 0; i < N; i++) {
+      const t = (i / N) * Math.PI * 2, [x, z] = curva(t);
+      const zona = t > 1.9 && t < 2.6 ? 'tunel' : t > 3.9 && t < 4.7 ? 'casa' : null;
+      pontos.push([x, z, zona]);
+    }
+    hud.minimapa.monta(pontos, curva(0.02));
+
+    const NOMES = ['Kai', 'Lucas', 'Bruno', 'Ana', 'Léo', 'Mia', 'Tito'];
+    const CORES = [0xff5a4d, 0xffc93c, 0x3ddc84, 0x4fa3ff, 0xff7ad9, 0xffffff, 0xff9f1c];
+    let ordem = ['Kai', 'Lucas', 'Você', 'Bruno', 'Ana', 'Léo', 'Mia', 'Tito'];
+    const lista = () => ordem.map((nome, i) => ({ pos: i + 1, nome, voce: nome === 'Você' }));
+
+    let t0 = performance.now(), pausado = false, tPausa = 0, contou = -1, volta = 0;
+    hud.melhorVolta(31.22);
+    hud.config({ graficos: 'ultra', camera: 1 });
+
+    function quadro(agora) {
+      requestAnimationFrame(quadro);
+      if (pausado) return;
+      const t = (agora - t0) / 1000;
+      // contagem 3 2 1 VAI!
+      const c = Math.floor(t);
+      if (c !== contou && c <= 4) { contou = c; hud.contagem(c < 3 ? 3 - c : c === 3 ? 'VAI!' : null); }
+      const tc = Math.max(0, t - 3);
+      hud.tempo(tc + 28.4);
+      const kmh = 95 + 55 * Math.sin(t * 0.7);
+      const marcha = kmh < 40 ? 1 : kmh < 70 ? 2 : kmh < 100 ? 3 : kmh < 130 ? 4 : 5;
+      hud.velocidade(kmh, marcha, kmh / 180);
+      const ciclo = t % 9;
+      hud.turbo(ciclo < 2 ? 1 - ciclo * 0.4 : Math.min(1, 0.2 + (ciclo - 2) * 0.12), ciclo < 2);
+      // jogador e rivais andando na pista
+      const u = (tc * 0.09) % (Math.PI * 2);
+      const [x, z] = curva(u), [x2, z2] = curva(u + 0.001);
+      hud.minimapa.desenha({ x, z, psi: Math.atan2(x2 - x, z2 - z) },
+        NOMES.map((_, i) => { const [rx, rz] = curva(u + 0.25 - i * 0.12 + 0.05 * Math.sin(t + i)); return { x: rx, z: rz, cor: CORES[i] }; }));
+      // a cada 5 s o jogador ganha ou perde um lugar
+      const passo = Math.floor(t / 5) % 6, alvo = [2, 1, 2, 3, 4, 7][passo];
+      const iv = ordem.indexOf('Você');
+      if (iv !== alvo) { ordem.splice(iv, 1); ordem.splice(alvo, 0, 'Você'); }
+      hud.posicao(alvo + 1, 8);
+      hud.classificacao(lista());
+      const v = Math.min(3, 1 + Math.floor(tc / 20));
+      if (tc > 0 && v !== volta) { volta = v; if (v > 1) hud.aviso(v === 3 ? 'Última volta!' : `Volta ${v}/3`); }
+      hud.volta(volta, 3);
+    }
+    requestAnimationFrame(quadro);
+
+    const aoEsc = (e) => { if (e.key === 'Escape') hud.abreConfig(!hud.configAberta); };
+    addEventListener('keydown', aoEsc);
+
+    document.getElementById('teste').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const k = b.dataset.t;
+      if (k === 'contagem') { t0 = performance.now(); contou = -1; volta = 0; }
+      if (k === 'aviso') hud.aviso('Última volta!');
+      if (k === 'config') hud.abreConfig(true);
+      if (k === 'toque') document.getElementById('toque').hidden = !document.getElementById('toque').hidden;
+      if (k === 'pausa') { pausado = !pausado; b.textContent = pausado ? 'Continuar animação' : 'Pausar animação'; }
+      if (k === 'resultado') hud.resultado({ pos: 3, total: 8, lista: [
+        { pos: 1, nome: 'Kai', tempo: 95.512, melhor: 30.904 },
+        { pos: 2, nome: 'Lucas', tempo: 96.231, melhor: 31.477 },
+        { pos: 3, nome: 'Você', voce: true, tempo: 97.018, melhor: 31.22 },
+        { pos: 4, nome: 'Bruno', tempo: 98.744, melhor: 32.01 },
+        { pos: 5, nome: 'Ana', tempo: 99.12, melhor: 32.3 },
+        { pos: 6, nome: 'Léo', tempo: 101.9, melhor: 33.05 },
+        { pos: 7, nome: 'Mia', tempo: 103.33, melhor: 33.6 },
+        { pos: 8, nome: 'Tito', tempo: null, melhor: 34.2 },
+      ] });
+    });
+  </script>
+</body>
+</html>

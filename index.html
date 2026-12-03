@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>Monster Caixa — a pista da casa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
   {
@@ -20,45 +23,22 @@
   <div id="carregando">
     <div class="titulo">01 — Monster Caixa</div>
     <div id="carregando-txt">Carregando o carrinho…</div>
-    <div class="dica">Cais em volta da casa de palafitas, no meio do rio de água cristalina · segure Shift para o turbo</div>
+    <div class="dica">Pelo cais, por dentro da casa e pelo túnel no fundo do rio · segure Shift para o turbo · mexa o mouse para olhar em volta</div>
   </div>
 
-  <div id="hud" hidden>
-    <div class="painel velocidade">
-      <span id="vel">0</span><small>km/h</small>
-      <div class="turbo" id="turbo-barra" title="Carga do turbo (segure Shift)"><i id="turbo"></i><b>TURBO</b></div>
-    </div>
-    <div class="painel susp" title="Compressão de cada mola">
-      <div class="rotulo">Suspensão</div>
-      <div class="grade">
-        <div class="mola"><i id="s-FL"></i><b>DE</b></div>
-        <div class="mola"><i id="s-FR"></i><b>DD</b></div>
-        <div class="mola"><i id="s-RL"></i><b>TE</b></div>
-        <div class="mola"><i id="s-RR"></i><b>TD</b></div>
-      </div>
-    </div>
-    <div class="painel ajuda">
-      <b>W / S</b> acelera · freia e ré<br>
-      <b>A / D</b> vira · <b>Shift</b> turbo (segure)<br>
-      <b>Espaço</b> freio de mão · <b>H</b> buzina<br>
-      <b>C</b> troca a câmera · <b>R</b> recomeça<br>
-      <b>M</b> música · <b>G</b> gráficos<br>
-      <span id="musica">♪ música ligada</span>
-    </div>
-    <div class="painel camera" id="cam-nome">Câmera: perseguição</div>
-    <div class="painel volta" id="volta" hidden></div>
-  </div>
+  <!-- o painel da corrida e montado pelo hud.js dentro deste div -->
+  <div id="hud" class="hud" hidden></div>
 
   <div id="toque" hidden>
     <div class="lado esq">
-      <button data-k="KeyA">◀</button>
-      <button data-k="KeyD">▶</button>
+      <button data-k="KeyA" aria-label="Virar para a esquerda"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button data-k="KeyD" aria-label="Virar para a direita"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
     </div>
     <div class="lado dir">
-      <button data-k="KeyH" class="buzina">📣</button>
-      <button data-k="ShiftLeft" class="turbo-btn">⚡</button>
-      <button data-k="KeyS">▼</button>
-      <button data-k="KeyW">▲</button>
+      <button data-k="KeyH" class="buzina" aria-label="Buzina"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10v4h3l7.5 5V5L6.5 10z"/><path d="M17 9a4 4 0 0 1 0 6M19.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
+      <button data-k="ShiftLeft" class="turbo-btn" aria-label="Turbo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 4.5 13.5h6.5L10 22l9-11.5h-6.5z" fill="currentColor"/></svg></button>
+      <button data-k="KeyS" aria-label="Freio e ré"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg></button>
+      <button data-k="KeyW" aria-label="Acelerar"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7"/></svg></button>
     </div>
   </div>
 

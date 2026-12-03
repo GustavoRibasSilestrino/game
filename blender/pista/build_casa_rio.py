@@ -39,6 +39,12 @@ BARCO = (-5.45, DZ1 + 1.6)              # do lado de fora da pista (a pista pass
 DORMER_Z = -0.35                         # centro das aguas-furtadas
 AMARRA_BARCO = (-4.39, 0.27)              # poste de fora da reta da esquerda (x, y em metros)
 PEGADA = (-4.75, -3.6, 4.35, 4.4)        # tudo o que a casa ocupa na agua (x0, z0, x1, z1) - para a pista passar longe
+PASSA = 0.62                             # a pista atravessa a casa no corredor x em [-PASSA, PASSA] (porta da frente e dos fundos)
+PORTA_W, PORTA_H = 0.94, 1.58
+# frestas na parede de pedra virada para o sol (+x): o sol da tarde entra por elas em fachos ate o assoalho.
+# (z0, z1, y0, y1) em metros, na parede x = +BX
+FRESTAS = [(0.36, 0.41, YD + 0.32, YD + 1.52), (0.58, 0.625, YD + 0.42, YD + 1.6), (0.8, 0.85, YD + 0.3, YD + 1.45),
+           (-0.95, -0.905, YD + 0.4, YD + 1.58), (-1.17, -1.12, YD + 0.3, YD + 1.5), (-1.42, -1.38, YD + 0.45, YD + 1.55)]
 UPV = Vector((0.0, 1.0, 0.0))
 
 
@@ -47,6 +53,9 @@ def mats():
     e = lambda n, c, r=0.75: mat("MAT_Casa_" + n, c, rug=r)
     mt["pedra"] = [e("Pedra_Bege", "#B9AC9C", 0.9), e("Pedra_Bege_Clara", "#C9BEAF", 0.9), e("Pedra_Bege_Escura", "#A3968A", 0.9),
                    e("Pedra_Bege_Cinza", "#ABA399", 0.9)]
+    mt["reboco"] = e("Reboco", "#E9DCC3", 0.95)
+    mt["forro"] = e("Madeira_Forro", "#8E5528", 0.7)
+    mt["pote"] = [e("Pote_Azul", "#4F7FB8", 0.4), e("Pote_Verde", "#6E9F4A", 0.4), e("Pote_Barro", "#C0693A", 0.6)]
     mt["rejunte"] = e("Pedra_Rejunte", "#6E655D", 0.95)
     mt["telha"] = [e("Telha", "#E2582C", 0.55), e("Telha_Escura", "#C8461F", 0.55), e("Telha_Clara", "#F0703A", 0.55),
                    e("Telha_Vinho", "#B53C1D", 0.55)]
@@ -157,9 +166,15 @@ def janela_arco(M, mt, X, w, h, prof=0.14, peitoril=True, cruz=(1, 1)):
         M.caixa((-w / 2 - 0.14, -0.09, -0.02), (w / 2 + 0.14, 0.0, prof + 0.08), md, r=0.025, M=X)
 
 
-def porta_arco(M, mt, X, w=0.94, h=1.58):
-    """porta de tabuas em arco com duas faixas de ferro, rebites, argola e uma moldura grossa"""
+def porta_arco(M, mt, X, w=0.94, h=1.58, aberta=False):
+    """porta de tabuas em arco com duas faixas de ferro, rebites, argola e uma moldura grossa.
+    aberta = a folha gira na dobradica da esquerda e fica encostada na parede, do lado de fora (o vao fica livre)"""
     cont = contorno("arco", w, h, 0.03)
+    # a moldura nao mexe; com a porta aberta ela desce ate debaixo do assoalho (nada atravessado no chao do vao)
+    desce = 0.32 if aberta else 0.0
+    Xm = X @ T(0.0, h / 2 - desce, 0.0)
+    if aberta:
+        X = X @ T(-w / 2, 0.0, 0.0) @ RY(math.radians(-168)) @ T(w / 2, 0.0, 0.07)
     Xc = X @ T(0.0, h / 2, 0.0)
     M.prisma(cont, -0.04, 0.03, lambda u, v, s: (u, v, s), mt["tabua"][0], M=Xc)
     r = w / 2
@@ -174,7 +189,7 @@ def porta_arco(M, mt, X, w=0.94, h=1.58):
             M.esfera((x, y, 0.075), 0.022, mt["metal"], seg=8, aneis=4, M=X)
     M.moldura(contorno("circ", 0.15, 0), 0.026, 0.026, mt["metal"], M=X @ T(w / 2 - 0.2, 0.78, 0.09), r=0.008)
     M.esfera((w / 2 - 0.2, 0.855, 0.085), 0.03, mt["metal"], seg=8, aneis=5, M=X)
-    M.moldura(contorno("arco", w + 0.1, h + 0.05, 0.05), 0.17, 0.16, mt["viga"], M=Xc, r=0.04)
+    M.moldura(contorno("arco", w + 0.1, h + 0.05 + 2 * desce, 0.05), 0.17, 0.16, mt["viga"], M=Xm, r=0.04)
 
 
 def tabuas_empena(M, mt, rng, z, sg, x0, x1, y0, ytop, furos=(), larg=0.21):
@@ -346,19 +361,21 @@ def vigas_a(M, mt, z, lampiao=False):
 
 def corpo(M, mt, rng):
     md = mt["madeira"]
-    # miolo (rejunte escuro por tras das pedras e das tabuas): caixa e os dois triangulos das empenas
-    M.caixa((-BX + 0.04, YD, BZ0 + 0.04), (BX - 0.04, EAVE + 0.05, BZ1 - 0.04), mt["rejunte"], r=0.0)
+    # a casa e oca (a pista passa por dentro): forro de reboco nas paredes, teto de tabuas e o triangulo das empenas
+    interior(M, mt, rng)
     tri = [(-BX + 0.04, EAVE), (BX - 0.04, EAVE), (0.0, EAVE + INCL * (BX - 0.04))]
     M.prisma(tri, BZ0 + 0.04, BZ1 - 0.04, lambda u, v, s: (u, v, s), mt["rejunte"])
     # paredes de pedra dos lados (com a janela acesa) e dos fundos
     jan_z = (-0.25 - 0.42, -0.25 + 0.42)
     for sg in (1, -1):
         f = (lambda sg_: lambda a, y, s: (sg_ * (BX + s), y, a))(sg)
-        parede_pedra(M, mt, rng, f, BZ0 - 0.16, BZ1 + 0.02, YD, EAVE, furos=[(jan_z[0], jan_z[1], YD + 0.55, YD + 1.62)])
+        parede_pedra(M, mt, rng, f, BZ0 - 0.16, BZ1 + 0.02, YD, EAVE, furos=[(jan_z[0], jan_z[1], YD + 0.55, YD + 1.62)] +
+                     (FRESTAS if sg > 0 else []))
         P = bc.Parede("+x" if sg > 0 else "-x", sg * BX)
         janela_arco(M, mt, P.em(0.25 * sg, YD + 0.62, 0.0), 0.62, 0.92, prof=0.18, cruz=(1, 1))
     f = lambda a, y, s: (a, y, BZ0 - s)
-    parede_pedra(M, mt, rng, f, -BX + 0.02, BX - 0.02, YD, EAVE)
+    parede_pedra(M, mt, rng, f, -BX + 0.02, BX - 0.02, YD, EAVE, furos=[(-PORTA_W / 2 - 0.06, PORTA_W / 2 + 0.06, YD, YD + PORTA_H + 0.06)])
+    porta_arco(M, mt, bc.Parede("-z", BZ0).em(0.0, YD, 0.02), aberta=True)
     # frente: pilares de pedra nas quinas e tabuas no meio e na empena
     for sg in (1, -1):
         f = (lambda sg_: lambda a, y, s: (a, y, BZ1 + s))(sg)
@@ -375,11 +392,90 @@ def corpo(M, mt, rng):
         viga(M, (sg * (BX + 0.08), EAVE + 0.04, BZ0 - 0.2), (sg * (BX + 0.08), EAVE + 0.04, BZ1 + 0.2), 0.18, 0.16, mt["viga"],
              cima=UPV, r=0.05)
     Pf = bc.Parede("+z", BZ1)
-    porta_arco(M, mt, Pf.em(0.0, YD, 0.02))
+    porta_arco(M, mt, Pf.em(0.0, YD, 0.02), aberta=True)
     janela_arco(M, mt, Pf.em(0.0, EAVE + 0.55, 0.06), 0.46, 0.0001 + 0.5, prof=0.12, peitoril=False)
-    M.caixa((-0.55, YD, BZ1 + 0.18), (0.55, YD + 0.025, BZ1 + 0.75), mt["capacho"], r=0.01, seg=1)
-    # pedra da soleira
-    M.caixa((-0.62, YD - 0.02, BZ1 - 0.02), (0.62, YD + 0.05, BZ1 + 0.2), mt["pedra"][2], r=0.025)
+    # (sem capacho nem soleira: a pista entra por ali)
+
+
+def forro(M, m, X, a0, a1, y0, y1, furos=(), esp=0.05):
+    """painel liso no plano local (a, y) de X (s para dentro do comodo), com vaos retangulares [(a0, a1, y0, y1)]"""
+    tiras = [(a0, a1)]
+    cortes = sorted(set([y0, y1] + [v for f in furos for v in (f[2], f[3]) if y0 < v < y1]))
+    for ya, yb in zip(cortes, cortes[1:]):
+        livres = [(a0, a1)]
+        for fa0, fa1, fy0, fy1 in furos:
+            if fy0 < yb - 1e-4 and fy1 > ya + 1e-4:
+                novo = []
+                for t0, t1 in livres:
+                    if fa1 <= t0 or fa0 >= t1:
+                        novo.append((t0, t1))
+                        continue
+                    if fa0 > t0:
+                        novo.append((t0, fa0))
+                    if fa1 < t1:
+                        novo.append((fa1, t1))
+                livres = novo
+        for t0, t1 in livres:
+            if t1 - t0 > 0.01:
+                M.caixa((t0, ya, 0.0), (t1, yb, esp), m, r=0.004, seg=1, M=X)
+
+
+def interior(M, mt, rng):
+    """o comodo por dentro: reboco nas paredes (com os vaos das janelas e das portas), teto de tabuas com vigas,
+    lampioes pendurados em cima do caminho e, pelos cantos, mesa, banquinhos, prateleiras com potes, barris,
+    caixotes e remos. O meio (x em [-PASSA, PASSA]) fica livre para a pista."""
+    xi, z0, z1 = BX - 0.035, BZ0 + 0.035, BZ1 - 0.035
+    jan = (-0.25 - 0.42, -0.25 + 0.42, YD + 0.55, YD + 1.62)
+    porta = (-PORTA_W / 2 - 0.02, PORTA_W / 2 + 0.02, YD, YD + PORTA_H + 0.02)
+    # paredes dos lados (a = z) e da frente / fundos (a = x); s sempre para dentro
+    for sg in (1, -1):
+        X = T(sg * xi, 0.0, 0.0) @ RY(-sg * math.pi / 2)        # a = z (sg > 0) ou -z (sg < 0); s para dentro
+        a0, a1 = (z0, z1) if sg > 0 else (-z1, -z0)
+        ja = (jan[0], jan[1]) if sg > 0 else (-jan[1], -jan[0])
+        fr = [(f[0], f[1], f[2], f[3]) for f in FRESTAS] if sg > 0 else []
+        forro(M, mt["reboco"], X, a0, a1, YD, EAVE, furos=[(ja[0], ja[1], jan[2], jan[3])] + fr)
+    forro(M, mt["reboco"], T(0.0, 0.0, z1) @ RY(math.pi), -xi, xi, YD, EAVE, furos=[porta])
+    forro(M, mt["reboco"], T(0.0, 0.0, z0), -xi, xi, YD, EAVE, furos=[porta])
+    # rodape escuro
+    for sg in (1, -1):
+        M.caixa((sg * xi - 0.07 * sg, YD, z0), (sg * xi, YD + 0.09, z1), mt["forro"], r=0.01, seg=1)
+    # teto de tabuas e vigas atravessadas
+    M.caixa((-xi, EAVE - 0.03, z0), (xi, EAVE + 0.05, z1), mt["forro"], r=0.0, seg=1)
+    for z in (-1.35, -0.6, 0.15, 0.85):
+        viga(M, (-xi, EAVE - 0.1, z), (xi, EAVE - 0.1, z), 0.14, 0.13, mt["viga"], cima=UPV, r=0.03)
+    # lampioes pendurados em cima do caminho
+    for z in (-0.95, 0.5):
+        bc.lampiao(M, mt, (0.0, EAVE - 0.2, z), corrente=0.12, esc=0.62)
+    # mesa com banquinhos e um lampiao em cima (direita de quem entra pela frente = -x)
+    mx, mz = -1.32, -0.35
+    M.caixa((mx - 0.34, YD + 0.62, mz - 0.5), (mx + 0.34, YD + 0.68, mz + 0.5), mt["tabua"][1], r=0.015)
+    for dx in (-0.27, 0.27):
+        for dz in (-0.42, 0.42):
+            M.caixa((mx + dx - 0.035, YD, mz + dz - 0.035), (mx + dx + 0.035, YD + 0.62, mz + dz + 0.035), mt["tabua"][2], r=0.012, seg=1)
+    for dz in (-0.7, 0.7):
+        M.cilindro((mx + 0.05, YD + 0.0, mz + dz), 0.05, 0.4, mt["tabua"][2], seg=8)
+        M.cilindro((mx + 0.05, YD + 0.4, mz + dz), 0.17, 0.05, mt["tabua"][0], seg=12)
+    M.cilindro((mx, YD + 0.68, mz + 0.18), 0.07, 0.03, mt["metal"], seg=12)          # vela acesa no pires
+    M.cilindro((mx, YD + 0.71, mz + 0.18), 0.032, 0.13, mt["luz"], seg=10)
+    for k, dz in enumerate((-0.3, -0.12)):
+        M.cilindro((mx - 0.12, YD + 0.68, mz + dz), 0.05, 0.12, mt["pote"][k], seg=10)
+    # prateleiras com potes na parede da esquerda (+x)
+    for y in (YD + 0.85, YD + 1.25):
+        M.caixa((xi - 0.26, y, -1.4), (xi - 0.02, y + 0.04, -0.2), mt["tabua"][0], r=0.01, seg=1)
+        z = -1.32
+        while z < -0.3:
+            h = rng.uniform(0.1, 0.22)
+            r = rng.uniform(0.045, 0.08)
+            M.cilindro((xi - 0.13, y + 0.04, z + r), r, h, mt["pote"][rng.randrange(3)], seg=10)
+            z += 2 * r + rng.uniform(0.02, 0.08)
+    # barris e caixotes nos cantos do fundo, remos encostados
+    barril(M, mt, (1.45, YD, -1.38))
+    barril(M, mt, (1.0, YD, -1.45), h=0.5, r=0.2)
+    caixote(M, mt, (-1.42, YD, -1.33), 0.48, 0.15)
+    caixote(M, mt, (-1.42, YD + 0.48, -1.33), 0.38, -0.3)
+    caixote(M, mt, (1.4, YD, 0.7), 0.46, 0.5)
+    for k, x in enumerate((1.62, 1.7)):
+        viga(M, (x, YD + 0.02, 0.15 + 0.12 * k), (xi - 0.04, YD + 1.65, 0.05 + 0.12 * k), 0.05, 0.03, mt["tabua"][2], cima=UPV, r=0.01)
 
 
 def poste_cerca(M, mt, x, z, h=0.62, lado=0.2):
@@ -436,15 +532,18 @@ def deque(M, mt, rng):
         n = max(1, int(round((b - a).length / 1.2)))
         for k in range(n):
             postes.append(a.lerp(b, k / n))
-    vao = lambda p: p.z > DZ1 - 0.3 and ESCADA[0] - 0.1 < p.x < ESCADA[1] + 0.1
+    vao = lambda p: (p.z > DZ1 - 0.3 and ESCADA[0] - 0.1 < p.x < ESCADA[1] + 0.1) or (abs(p.x) < PASSA + 0.12 and
+                                                                                    (p.z > DZ1 - 0.3 or p.z < DZ0 + 0.3))
     postes = [p for p in postes if not vao(p)]
     postes += [Vector((ESCADA[0] - 0.1, 0, DZ1 - 0.1)), Vector((ESCADA[1] + 0.1, 0, DZ1 - 0.1))]
+    postes += [Vector((sx * (PASSA + 0.14), 0, z)) for sx in (-1, 1) for z in (DZ1 - 0.1, DZ0 + 0.1)]
     postes.sort(key=lambda p: math.atan2(p.x - 0.0, p.z - 0.2))
     for p in postes:
         poste_cerca(M, mt, p.x, p.z)
     for i, p in enumerate(postes):
         q = postes[(i + 1) % len(postes)]
-        if (q - p).length > 1.6 or (vao(Vector(((p.x + q.x) / 2, 0, DZ1 - 0.1))) and abs(p.z - q.z) < 0.05 and p.z > DZ1 - 0.3):
+        meio = Vector(((p.x + q.x) / 2, 0, (p.z + q.z) / 2))
+        if (q - p).length > 1.6 or (vao(meio) and abs(p.z - q.z) < 0.05):
             continue
         corda(M, mt["corda"], (p.x, YD + 0.47, p.z), (q.x, YD + 0.47, q.z), flecha=0.12, r=0.035)
     # lanternas nos dois cantos da frente (poste mais alto)
@@ -630,7 +729,7 @@ def casa(M, mt, rng):
     M.anexa(tmp, T(-1.05, YD, 1.72) @ RY(0.5) @ Matrix.Diagonal((0.5, 0.5, 0.5, 1.0)))
     rolo_corda(M, mt, (1.5, YD, -2.1))
     boia(M, mt, T(DX1 + 0.04, YD + 0.32, -0.6) @ RY(math.pi / 2))
-    boia(M, mt, T(-0.6, YD + 0.32, DZ0 - 0.04) @ RY(math.pi))
+    boia(M, mt, T(-1.9, YD + 0.32, DZ0 - 0.04) @ RY(math.pi))
     vara_pescar(M, mt, (2.6, YD + 0.05, -2.15), (3.05, YD + 1.0, -2.75), (3.15, 0.02, -2.9))
     return n
 
