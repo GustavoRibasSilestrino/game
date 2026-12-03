@@ -2,7 +2,7 @@
 
 Carrinho monster truck de papelão, modelado no Blender e jogável no navegador.
 
-**Jogar:** https://gustavoribassilestrino.github.io/game/
+**Jogar:** https://game-three-omega-54.vercel.app (Vercel) · https://gustavoribassilestrino.github.io/game/ (GitHub Pages)
 
 ## Controles
 
