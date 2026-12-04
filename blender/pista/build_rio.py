@@ -1382,7 +1382,7 @@ def build():
     trechos += tunel(c, mt, est + [dict(est[0], u=TOTAL, k=n)], passo)
     leito(c, mt, perto)
     trechos.append("SM_Rio_Leito")
-    trechos += bf.serra(c, mt, random.Random(77), alt_chao) if CAMPO else mata_fundo(c, mt, random.Random(77), perto)
+    trechos += bf.colinas(c, mt, random.Random(77), alt_chao) if CAMPO else mata_fundo(c, mt, random.Random(77), perto)
     put = lambda nome, *v: inst.setdefault(nome, []).append([round(float(a), 4) for a in v])
     for nome_ in bn.cachoeira(c, mt) + morro_cachoeira(c, mt):
         tam[nome_] = (31.0, 30.0)
@@ -1473,6 +1473,8 @@ def build():
             es = rng.uniform(2.2, 3.8)
             if not folga_ok(x, z, tam["SM_Junco"][0] * es) or na_casa(x, z, 2.0) or (CAMPO and abs(terra(x, z)) > 7.0):
                 continue
+            if CAMPO and rng.random() < 0.6:
+                continue                          # cenario limpo: so uns juncos aqui e ali
             put("SM_Junco", x, max(alt_chao(x, z), -1.2), z, rng.uniform(0, 6.28), es, es * rng.uniform(0.8, 1.2), es)
             if rng.random() < 0.18:
                 e2 = rng.uniform(-8.0, 9.0)
@@ -1488,8 +1490,8 @@ def build():
             e = rng.uniform(-3.0, 120.0) * (1.0 if rng.random() < 0.7 else 0.35)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
             r = rng.random()
-            if CAMPO and (r < 0.44 or not livre_campo(x, z, 6.0)):
-                continue                          # campo limpo: so uns tufos de capim fora dos canteiros
+            if CAMPO and (r < 0.9 or not livre_campo(x, z, 6.0)):
+                continue                          # campo limpo: so um ou outro tufo de capim fora dos canteiros
             if r < 0.34:
                 nome, es = ("SM_Moita_Flor" if rng.random() < 0.45 else "SM_Moita"), rng.uniform(1.4, 2.6)
             elif r < 0.44:
@@ -1506,7 +1508,7 @@ def build():
             e = rng.uniform(2.0, 110.0)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
             r = rng.random()
-            if r < 0.6:                          # (as moitas grandes viraram as arvores low-poly, plantadas acima)
+            if r < 0.6 or CAMPO:                 # campo limpo: sem trevos nem florzinhas brancas pela grama
                 continue
             else:
                 nome, es = "Trevo", rng.uniform(0.8, 1.4)
@@ -1566,7 +1568,7 @@ def build():
     flut = {}
     putf = lambda nome, *v: flut.setdefault(nome, []).append([round(float(a), 4) for a in v])
     grupos, tent = 0, 0
-    while grupos < 55 and tent < 6000:
+    while grupos < (10 if CAMPO else 55) and tent < 6000:
         tent += 1
         z = rng.uniform(-420, 420)
         lado = rng.choice((1, -1))
@@ -1579,9 +1581,9 @@ def build():
             if not livre_agua(px, pz, 2.5):
                 continue
             es = rng.uniform(1.6, 3.0)
-            putf("SM_Nenufar_Flor" if rng.random() < 0.3 else "SM_Nenufar_Duplo", px, pz, rng.uniform(0, 6.28), es * 0.9, rng.uniform(0, 6.28))
+            putf("SM_Nenufar_Flor" if rng.random() < 0.3 and not CAMPO else "SM_Nenufar_Duplo", px, pz, rng.uniform(0, 6.28), es * 0.9, rng.uniform(0, 6.28))
     grupos, tent = 0, 0
-    while grupos < 70 and tent < 6000:
+    while grupos < (0 if CAMPO else 70) and tent < 6000:
         tent += 1
         z = rng.uniform(-600, 600)
         lado = rng.choice((1, -1))
@@ -1700,11 +1702,12 @@ def build():
         "instancias": inst,
         "flutuantes": flut,
         "peixes": peixes,
-        "folhas": {"quantas": 150, "x0": -170.0, "x1": 30.0, "z0": -260.0, "z1": 260.0},
+        "folhas": {"quantas": 40 if CAMPO else 150, "x0": -170.0, "x1": 30.0, "z0": -260.0, "z1": 260.0},
         "obstaculos": obst,
         "acessorios": [], "muros": {}, "cores": [], "extras": [],
         "agua": {"y": AGUA, "x0": -290.0, "x1": 206.0, "z0": -375.0, "z1": 335.0, "fluxo": list(FLUXO), "vel": 1.4},
         "grades": GRADES,
+        "trigo": bf.TRIGAIS if CAMPO else [],
         "tunel": {"u0": round(ZONAS["tunel"][0], 3), "u1": round(ZONAS["tunel"][1], 3), "R": RT},
         "corredor_casa": {"u0": round(ZONAS["casa"][0], 3), "u1": round(ZONAS["casa"][1], 3),
                           "x0": -cr.BX * K, "x1": cr.BX * K, "z0": cr.BZ0 * K, "z1": cr.BZ1 * K,

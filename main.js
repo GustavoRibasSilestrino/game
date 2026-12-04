@@ -12,6 +12,7 @@ import { Som } from './som.js';
 import { Rivais } from './corrida.js';
 import { Hud } from './hud.js';
 import { Menu, CORES_CARRO } from './menu.js';
+import { Vento, Nitro, materialChama } from './efeitos.js';
 
 const $ = (id) => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
@@ -1257,19 +1258,16 @@ function montaFogo() {
   fogo = new THREE.Group();
   fogo.position.set(meio.x, empe ? caixa.max.y : meio.y, empe ? meio.z : caixa.min.z);
   if (!empe) fogo.rotation.x = -Math.PI / 2;            // o cone nasce apontando para cima: deita para tras
-  const camada = (raio, comp, cor) => {
+  const camada = (raio, comp, cor, ponta) => {
     // o cone do three.js tem a ponta em +y: sobe meio comprimento e a base fica no cano, com a ponta para fora
     const geo = new THREE.ConeGeometry(raio, comp, 14, 1, true).translate(0, comp / 2, 0);
-    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(...cor), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending,
-      depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false,
-    }));
+    const m = new THREE.Mesh(geo, materialChama(cor, ponta, tChama));
     m.castShadow = false;
     fogo.add(m);
     return m;
   };
-  camada(r * 1.25, r * 13, [3.2, 1.3, 0.35]);           // laranja por fora
-  camada(r * 0.7, r * 8, [1.4, 2.6, 5.5]);              // azul quente no miolo
+  camada(r * 1.35, r * 15, [3.4, 1.5, 0.35], [2.2, 0.35, 0.04]);     // por fora: laranja que vira vermelho na ponta
+  camada(r * 0.72, r * 9, [1.1, 2.3, 5.5], [2.6, 1.6, 3.4]);         // miolo: azul quente que vira lilas
   fogo.visible = false;
   BODY.add(fogo);
   // clarao na boca do cano (da camera de tras a labareda vem de frente: e o clarao que aparece)
@@ -1289,17 +1287,37 @@ function montaFogo() {
   clarao.visible = false;
   BODY.add(clarao);
   if (visual) visual.semAO.push(fogo, clarao);
+  nitro = new Nitro(scene, visual);
+  vento = new Vento(scene, visual);
 }
-let clarao = null;
-function chama() {
+let clarao = null, nitro = null, vento = null;
+const tChama = { value: 0 };
+const efBoca = new THREE.Vector3(), efDir = new THREE.Vector3(), efVel = new THREE.Vector3(), efPos = new THREE.Vector3();
+/** a labareda do turbo, as fagulhas e a fumaca que ficam para tras, e os riscos de vento da velocidade */
+function chama(dt = 1 / 60) {
   if (!fogo) return;
-  const f = turbo.forca;
+  const c = carro, f = queda.on ? 0 : turbo.forca;
+  tChama.value = (tChama.value + dt) % 600;
   fogo.visible = clarao.visible = f > 0.03;
-  if (!fogo.visible) return;
-  const tremor = 0.75 + Math.random() * 0.5;
-  fogo.scale.set(0.8 + 0.3 * f, f * tremor, 0.8 + 0.3 * f);
-  fogo.children[1].scale.y = 0.8 + Math.random() * 0.35;
-  clarao.scale.setScalar(clarao.userData.r * (7 + 3 * Math.random()) * f);
+  if (fogo.visible) {
+    const tremor = 0.85 + Math.random() * 0.3;
+    fogo.scale.set(0.85 + 0.3 * f, f * tremor, 0.85 + 0.3 * f);
+    fogo.children[1].scale.y = 0.85 + Math.random() * 0.25;
+    for (const m of fogo.children) m.material.uniforms.uF.value = 0.75 + 0.25 * f;
+    clarao.scale.setScalar(clarao.userData.r * (7 + 3 * Math.random()) * f);
+  }
+  if (!nitro) return;
+  // velocidade do carro no mundo (as particulas herdam um pouco dela)
+  efVel.set(Math.sin(c.psi) * c.v + c.empX, c.vzc * EC, Math.cos(c.psi) * c.v + c.empZ);
+  fogo.getWorldPosition(efBoca);
+  efDir.setFromMatrixColumn(fogo.matrixWorld, 1).normalize();
+  const alturaPx = visual ? visual.composer.renderTarget1.height : renderer.domElement.height;
+  nitro.atualiza(dt, efBoca, efDir, efVel, f, camera, alturaPx);
+  // o vento: aparece acima de meia velocidade, mais forte acelerando e no turbo
+  const rapido = Math.abs(c.v) / VMAX, pe = tem('KeyW', 'ArrowUp') ? 1 : 0.35;
+  const forcaVento = c.v > 0 && !queda.on ? Math.min(1, Math.max(0, (rapido - 0.5) / 0.45) * pe + f * 0.7) : 0;
+  efPos.set(c.x, c.zc * EC, c.z);
+  vento.atualiza(dt, efPos, efVel, tela.modo === 'jogo' ? forcaVento : 0, camera);
 }
 
 // ----------------------------------------------------------------------- laco

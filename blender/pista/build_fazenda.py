@@ -522,25 +522,42 @@ def m_repolho(M, mt, rng):
 
 
 def m_abobora(M, mt, rng):
+    """abobora de gomos fundos com o cabo torto, deitada numa rama: ramos pelo chao e folhas largas em volta"""
     F = mt["faz"]
     perfil = []
-    for i in range(9):
-        a = -math.pi / 2 + math.pi * i / 8
-        perfil.append((0.42 * math.cos(a), 0.3 + 0.3 * math.sin(a)))
-    perfil[0] = (0.0, perfil[0][1])
-    perfil[-1] = (0.0, perfil[-1][1] - 0.05)
-    tmp = bm_torno(perfil, seg=24)
-    for v in tmp.verts:                                  # gomos
+    for i in range(11):
+        a = -math.pi / 2 + math.pi * i / 10
+        perfil.append((0.44 * max(0.0, math.cos(a)) ** 0.8, 0.3 + 0.3 * math.sin(a)))
+    perfil[0] = (0.0, perfil[0][1] + 0.03)
+    perfil[-1] = (0.0, perfil[-1][1] - 0.07)
+    tmp = bm_torno(perfil, seg=30)
+    for v in tmp.verts:                                  # dez gomos bem marcados
         a = math.atan2(v.co.z, v.co.x)
-        k = 1.0 - 0.09 * (0.5 + 0.5 * math.cos(8 * a))
+        k = 1.0 - 0.17 * abs(math.cos(5 * a)) ** 2.5
         v.co.x *= k
         v.co.z *= k
     M.junta(tmp, [F["abobora"]])
-    viga(M, (0.0, 0.52, 0.0), (0.05, 0.72, 0.03), 0.07, 0.07, F["abobora_cab"], normal=(1, 0, 0))
-    for j in range(2):
-        a = rng.uniform(0, 2 * math.pi)
-        d = Vector((math.cos(a), 0.15, math.sin(a))).normalized()
-        M.folha((0.0, 0.05, 0.0), d, (0, 1, 0), 0.55, 0.5, F["folha"], dobra=0.15, curva=0.05, w2=1.1)
+    # cabo torto e grosso
+    bn.galho(M, [Vector((0.0, 0.5, 0.0)), Vector((0.02, 0.62, 0.01)), Vector((0.08, 0.72, 0.03)), Vector((0.17, 0.76, 0.05))],
+             [0.06, 0.045, 0.04, 0.035], F["abobora_cab"], lados=6)
+    # a rama: tres ramos pelo chao, cada um com folhas largas de talo em pe
+    for j in range(3):
+        a = 2 * math.pi * j / 3 + rng.uniform(-0.5, 0.5)
+        pts = []
+        for k in range(5):
+            r = 0.3 + 0.32 * k
+            aa = a + 0.25 * math.sin(k * 1.3 + j)
+            pts.append(Vector((math.cos(aa) * r, 0.03 + 0.03 * math.sin(k * 2.0), math.sin(aa) * r)))
+        bn.galho(M, pts, [0.03, 0.028, 0.025, 0.02, 0.014], F["talo"], lados=5)
+        for k in (1, 2, 3, 4):
+            p = pts[k]
+            lado = 1 if k % 2 else -1
+            d = Vector((-math.sin(a) * lado, 0.0, math.cos(a) * lado))
+            topo = p + Vector((d.x * 0.1, rng.uniform(0.2, 0.34), d.z * 0.1))
+            bn.galho(M, [p, topo], [0.014, 0.011], F["talo"], lados=4)
+            dd = (d + Vector((0.0, rng.uniform(0.1, 0.35), 0.0))).normalized()
+            M.folha(topo, dd, (0, 1, 0), rng.uniform(0.34, 0.46), rng.uniform(0.36, 0.46),
+                    F["folha"] if (j + k) % 2 else F["folha_cl"], dobra=0.2, curva=0.12, w2=1.15)
 
 
 def m_fardo(M, mt):
@@ -578,6 +595,8 @@ def _cor(h):
 
 TRIGO = [_cor(c) for c in ("#C08F3A", "#E6BC4E", "#F7D96E", "#FFF0B0")]
 ARADA = [_cor(c) for c in ("#6E4326", "#8E5B33", "#A9713F")]
+PALHA = [_cor(c) for c in ("#8A6A30", "#B08A40", "#CDAA58")]      # o chao do trigal (o trigo mesmo o jogo planta)
+TRIGAIS = []                 # [x, z, giro, comp, larg, y00, y10, y01, y11] de cada canteiro de trigo, para o jogo
 
 
 def _canteiro(M, m, P, ex, ez, comp, larg, alt_chao, tipo, rng):
@@ -586,7 +605,7 @@ def _canteiro(M, m, P, ex, ez, comp, larg, alt_chao, tipo, rng):
     lay = bn._cores(M)
     G3 = GB.to_3x3()
     alto = 11.0 if tipo == "trigo" else 1.3
-    esp = 5.6 if tipo == "trigo" else 5.0
+    esp = 5.6 if tipo == "trigo" else 3.2 if tipo == "palha" else 5.0
     n_l = max(1, int(larg / esp))
     esp = larg / n_l
     secao = [(-0.52, 0.0), (-0.46, 0.45), (-0.36, 0.8), (-0.2, 0.97), (0.0, 1.03), (0.2, 0.97), (0.36, 0.8), (0.46, 0.45),
@@ -618,6 +637,8 @@ def _canteiro(M, m, P, ex, ez, comp, larg, alt_chao, tipo, rng):
                     cor = TRIGO[0].lerp(TRIGO[1], min(1.0, k_ / 0.5)) if k_ < 0.5 else TRIGO[1].lerp(TRIGO[2], (k_ - 0.5) / 0.5)
                     if sh > 0.9 and ruido > 1.04:
                         cor = cor.lerp(TRIGO[3], 0.6)
+                elif tipo == "palha":
+                    cor = PALHA[0].lerp(PALHA[2], sh) if j % 2 == 0 else PALHA[0].lerp(PALHA[1], sh)
                 else:
                     cor = ARADA[0].lerp(ARADA[2], sh) if j % 2 == 0 else ARADA[0].lerp(ARADA[1], sh)
                 lin.append((v, (cor.x, cor.y, cor.z, 1.0)))
@@ -747,6 +768,7 @@ def campo(colecao, mt, rng, perto, terra, alt_chao, put, tam, evita):
     CW, CL, CORR = 70.0, 52.0, 12.0
     fatias = [Malha() for _ in range(8)]
     canteiros = []
+    TRIGAIS.clear()
     tipos = ["trigo"] * 9 + ["milho"] * 3 + ["girassol"] * 3 + ["repolho"] * 2 + ["abobora"] * 2 + ["arada"] * 2
     for i in range(-12, 13):
         for j in range(-14, 15):
@@ -768,7 +790,10 @@ def campo(colecao, mt, rng, perto, terra, alt_chao, put, tam, evita):
             Mf = fatias[int(((math.atan2(P.z - cz0, P.x - cx0)) % (2 * math.pi)) / (2 * math.pi) * 8) % 8]
             canteiros.append((P, w, l))
             if tipo == "trigo":
-                _canteiro(Mf, F["trigo"], P, ex, ez, w, l, alt_chao, "trigo", rng)
+                # so o chao de palha: os pes de trigo (com espiga e vento) o jogo planta por cima
+                _canteiro(Mf, F["trigo"], P, ex, ez, w, l, alt_chao, "palha", rng)
+                cant = [P + ex * (sa * w / 2) + ez * (sb * l / 2) for sb in (-1, 1) for sa in (-1, 1)]
+                TRIGAIS.append([round(v, 2) for v in (P.x, P.z, ang, w, l, *(alt_chao(q.x, q.z) for q in cant))])
                 continue
             topos = _canteiro(Mf, F["trigo"], P, ex, ez, w, l, alt_chao, "arada", rng)
             if tipo == "arada":
@@ -805,34 +830,48 @@ def campo(colecao, mt, rng, perto, terra, alt_chao, put, tam, evita):
     return nomes, livre
 
 
-# ----------------------------------------------------------------- as montanhas em volta de tudo
-SERRA = [_cor(c) for c in ("#6FAE4A", "#4F8F4E", "#5E6FA0", "#8B8FC4", "#F4F2FF")]
+# ----------------------------------------------------------------- as colinas em volta de tudo
+# (no lugar da serra: morros baixos e redondos de lavoura, uma colcha de retalhos com fileiras de arvores nas divisas)
+RETALHOS = [_cor(c) for c in ("#C9A04A", "#D9B45E", "#B8923E", "#86A64C", "#6E9A42", "#9AA552", "#8A6440", "#A7B65E")]
+SEBE = [_cor(c) for c in ("#3E6B2E", "#4F7E34")]
 
 
-def serra(colecao, mt, rng, alt_chao):
-    """anel de montanhas no horizonte (360 graus): encostas verdes, pedra azulada e neve nos picos mais altos.
-    Malha lisa de poucos triangulos, a cor pintada por vertice, em 8 fatias (o jogo nao desenha o que fica atras)"""
+def colinas(colecao, mt, rng, alt_chao):
+    """anel de colinas baixas (360 graus) de R0 a R1: ondulado macio, cada face pintada com a cor do retalho de
+    lavoura em que cai (trigo, pasto, terra arada...), as divisas escurecidas como cerca-viva e arvores redondas
+    nas divisas e em capoes. Sem sombra (o jogo desliga); 8 fatias para o jogo nao desenhar o que fica atras"""
     mats(mt)
     m = mt["faz"]["trigo"]
     cx, cz = 0.0, -40.0
-    NA, NR = 360, 18
-    R0, R1 = 640.0, 1900.0
-    picos = [(rng.uniform(0, 2 * math.pi), rng.uniform(0.08, 0.22), rng.uniform(90.0, 230.0)) for _ in range(26)]
-    f = [rng.uniform(0, 6.3) for _ in range(6)]
+    NA, NR = 720, 34
+    R0, R1 = 720.0, 2300.0
+    f = [rng.uniform(0, 6.3) for _ in range(8)]
 
     def alt(a, r):
         t = (r - R0) / (R1 - R0)
-        sob = min(1.0, t / 0.22) ** 1.4 if t < 0.22 else 1.0
-        base = 55.0 + 25.0 * math.sin(a * 3 + f[0]) + 18.0 * math.sin(a * 7 + f[1]) + 9.0 * math.sin(a * 17 + f[2])
-        pico = 0.0
-        for a0, w, h in picos:
-            da = math.atan2(math.sin(a - a0), math.cos(a - a0))
-            rr = 0.38 + 0.25 * math.sin(a0 * 5.0)                       # cada pico numa distancia
-            pico = max(pico, h * math.exp(-(da / w) ** 2) * math.exp(-((t - rr) / 0.22) ** 2))
-        rug = 1.0 + 0.12 * math.sin(r / 41.0 + a * 23.0 + f[3]) + 0.07 * math.sin(r / 17.0 + a * 61.0 + f[4])
-        return (base * (0.6 + 0.4 * min(1.0, t * 2.5)) + pico) * sob * rug
-    H = [[alt(2 * math.pi * i / NA, R0 + (R1 - R0) * (k / NR) ** 1.25) for i in range(NA)] for k in range(NR + 1)]
-    Rk = [R0 + (R1 - R0) * (k / NR) ** 1.25 for k in range(NR + 1)]
+        sob = min(1.0, t / 0.18) ** 1.6 if t < 0.18 else 1.0
+        h = (26.0 + 14.0 * math.sin(a * 3 + f[0]) + 10.0 * math.sin(a * 8 + f[1] + r / 300.0)
+             + 9.0 * math.sin(r / 140.0 + a * 5 + f[2]) * math.sin(a * 11 + f[3])
+             + 5.0 * math.sin(r / 60.0 + a * 19 + f[4]))
+        return max(2.0, h * (0.55 + 0.45 * t)) * sob
+
+    # os retalhos: uma grade girada de lotes de tamanho variado, cada um com sua cor
+    G = 110.0
+    cache = {}
+
+    def lote(x, z):
+        u, v = x * 0.8 + z * 0.6, -x * 0.6 + z * 0.8
+        i, j = math.floor(u / G), math.floor(v / (G * 0.8))
+        if (i, j) not in cache:
+            r2 = random.Random(i * 7919 + j * 104729)
+            cache[(i, j)] = (r2.choice(RETALHOS), r2.random())
+        cor, k = cache[(i, j)]
+        fu, fv = u / G - i, v / (G * 0.8) - j
+        borda = min(fu, 1 - fu, fv, 1 - fv) * G           # distancia ate a divisa
+        return cor, k, borda
+
+    Rk = [R0 + (R1 - R0) * (k / NR) ** 1.35 for k in range(NR + 1)]
+    H = [[alt(2 * math.pi * i / NA, Rk[k]) for i in range(NA)] for k in range(NR + 1)]
     fatias = [Malha() for _ in range(8)]
     G3 = GB.to_3x3()
     nomes = []
@@ -847,40 +886,49 @@ def serra(colecao, mt, rng, alt_chao):
                 r = Rk[k]
                 x, z = cx + r * math.cos(a), cz + r * math.sin(a)
                 y = alt_chao(x, z) - 1.0 + H[k][ii] if k == 0 else 1.0 + H[k][ii]
-                # normal pelas diferencas
                 hx = (H[k][(ii + 1) % NA] - H[k][(ii - 1) % NA]) / (2 * r * 2 * math.pi / NA)
                 kk0, kk1 = max(0, k - 1), min(NR, k + 1)
                 hr = (H[kk1][ii] - H[kk0][ii]) / max(1.0, Rk[kk1] - Rk[kk0])
                 rad = Vector((math.cos(a), 0.0, math.sin(a)))
                 tan = Vector((-math.sin(a), 0.0, math.cos(a)))
                 n = (UP - rad * hr - tan * hx).normalized()
-                hm = H[k][ii]
-                inc = 1.0 - n.y
-                if hm < 60:
-                    cor = SERRA[0].lerp(SERRA[1], hm / 60.0)
-                elif hm < 150:
-                    cor = SERRA[1].lerp(SERRA[2], (hm - 60) / 90.0)
-                else:
-                    cor = SERRA[2].lerp(SERRA[3], min(1.0, (hm - 150) / 90.0))
-                cor = cor.lerp(SERRA[2], min(0.6, inc * 1.2)) if hm > 40 else cor
-                if hm > 175 and n.y > 0.5:
-                    cor = cor.lerp(SERRA[4], min(1.0, (hm - 175) / 30.0) * min(1.0, (n.y - 0.5) / 0.2))
                 v = M.bm.verts.new(GB @ Vector((x, y, z)))
                 v[M.ln] = G3 @ n
-                vs[(k, i)] = (v, (cor.x, cor.y, cor.z, 1.0))
+                vs[(k, i)] = (v, x, z)
         mi = M.mi(m)
         for k in range(NR):
             for i in range(i0, i1):
                 q = [vs[(k, i)], vs[(k, i + 1)], vs[(k + 1, i + 1)], vs[(k + 1, i)]]
                 try:
-                    fc = M.bm.faces.new([v for v, _ in q])
+                    fc = M.bm.faces.new([v for v, _, _ in q])
                 except ValueError:
                     continue
                 fc.material_index = mi
-                for lp, (_, cor) in zip(fc.loops, q):
-                    lp[lay] = cor
+                mx_, mz_ = sum(p[1] for p in q) / 4, sum(p[2] for p in q) / 4
+                cor, kk, borda = lote(mx_, mz_)
+                cor = cor.lerp(Vector((cor.x * 0.8, cor.y * 0.85, cor.z * 0.8)), kk * 0.5)
+                if borda < 7.0:
+                    cor = cor.lerp(SEBE[0], 0.75)
+                for lp in fc.loops:
+                    lp[lay] = (cor.x, cor.y, cor.z, 1.0)
                 M.pintadas.add(fc)
-        nome = "SM_Serra_%d" % s_
+        # arvores nas divisas e capoes (copas redondas baratas)
+        for _ in range(260):
+            a = 2 * math.pi * (i0 + rng.random() * (i1 - i0)) / NA
+            t = rng.random() ** 0.8
+            r = R0 + 40.0 + (R1 - R0 - 300.0) * t
+            x, z = cx + r * math.cos(a), cz + r * math.sin(a)
+            cor, kk, borda = lote(x, z)
+            if borda > 9.0 and rng.random() > 0.08:
+                continue
+            ii, k = int(a / (2 * math.pi) * NA) % NA, min(NR, max(0, int(NR * t ** (1 / 1.35))))
+            y = 1.0 + H[k][ii]
+            hh = rng.uniform(14.0, 26.0)
+            for b in range(rng.choice((1, 2, 3))):
+                ox, oz = rng.uniform(-9, 9) * (b > 0), rng.uniform(-9, 9) * (b > 0)
+                bn.domo(M, m, (x + ox, y - 2.0, z + oz), hh * rng.uniform(0.4, 0.55), hh, rng, "escura" if rng.random() < 0.5 else "verde",
+                        seg=7, aneis=3)
+        nome = "SM_Colina_%d" % s_
         M.objeto(nome, colecao, vivo=80.0)
         nomes.append(nome)
     return nomes

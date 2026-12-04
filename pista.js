@@ -4,6 +4,7 @@
 // Tambem anima o rio: vitorias-regias e boias balancando, folhas descendo com a correnteza e cardumes nadando.
 import * as THREE from 'three';
 import { injeta } from './visual.js';
+import { criaTrigal } from './campo.js';
 
 const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -240,7 +241,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   for (const nome of D.trechos) {
     const o = modelo(nome);
     raiz.add(o);
-    if (/^SM_(Rio_Leito|Mata_Fundo|Serra|Campo)/.test(nome)) o.traverse((m) => { if (m.isMesh) m.castShadow = false; });
+    if (/^SM_(Rio_Leito|Mata_Fundo|Serra|Colina|Campo)/.test(nome)) o.traverse((m) => { if (m.isMesh) m.castShadow = false; });
   }
 
   // ---------------------------------------------- o tunel de vidro no fundo do rio e o corredor dentro da casa
@@ -1085,6 +1086,9 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   }
 
   // a agua do rio (superficie, cor por baixo d'agua e as causticas no fundo)
+  // o trigal: os pes de trigo de cada canteiro, plantados aqui (cartoes com espiga, balancando no vento)
+  P.trigal = criaTrigal(raiz, D.trigo, visual, visual.composer.renderer, tVento);
+
   if (visual.agua) P.agua = visual.agua(A, MAPA);
 
   const camPos = new THREE.Vector3();

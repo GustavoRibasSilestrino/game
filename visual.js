@@ -114,8 +114,8 @@ const AG = {
   uAgT: { value: 0 }, uAgY: { value: 0 }, uAgLiga: { value: 0 },
   uAgFluxo: { value: new THREE.Vector2(0, 1) }, uAgVel: { value: 2 },
   uAgAbs: { value: new THREE.Vector3(0.042, 0.011, 0.0048) },      // o quanto a agua come de vermelho, verde e azul por unidade
-  uAgCor: { value: new THREE.Color().setRGB(0.010, 0.16, 0.40) },  // a cor da propria agua (a luz espalhada nela): azul vivo
-  uAgSol: { value: new THREE.Color().setRGB(1.0, 0.95, 0.80) },
+  uAgCor: { value: new THREE.Color().setRGB(0.012, 0.085, 0.17) },  // a cor da propria agua (a luz espalhada nela): azul fundo de fim de tarde
+  uAgSol: { value: new THREE.Color().setRGB(1.0, 0.74, 0.46) },
   // o tunel de vidro: reta (x0, z0) -> (x1, z1), raio do tubo e a altura do tabuleiro em 48 pontos dela
   uTunA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTunR: { value: 0 }, uTunH: { value: new Float32Array(48) },
   uCamTun: { value: 0 },
@@ -199,7 +199,7 @@ function submerso(mat) {
  * ondinhas descendo com a correnteza, brilho do sol e espuma onde a agua fica rasa (beiradas e pedras)
  */
 function aguaMaterial(mapaTex, ret) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1c9be8, roughness: 0.035, metalness: 0, transparent: true, premultipliedAlpha: true, envMapIntensity: 1.25 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0x2f7fb0, roughness: 0.035, metalness: 0, transparent: true, premultipliedAlpha: true, envMapIntensity: 1.25 });
   mat.name = 'MAT_Agua_Rio';
   injeta(mat, 'agua-rio', (sh) => {
     Object.assign(sh.uniforms, AG, { uMapa: { value: mapaTex }, uRet: { value: ret } });
@@ -257,14 +257,15 @@ function aguaMaterial(mapaTex, ret) {
 }
 
 // --------------------------------------------------------------------- ceu
-/** ceu azul de dia claro: degrade do horizonte ao alto, clarao e disco do sol, nuvens soltas andando com o vento */
+/** ceu de final de tarde: horizonte laranja do lado do sol e rosado do outro, azul fundo no alto, o sol baixo com
+ * um clarao grande e nuvens soltas acesas de laranja por baixo, andando com o vento */
 function ceuAzul() {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
     uniforms: {
       uT: { value: 0 }, uSol: { value: new THREE.Vector3(0, 1, 0) },
-      uAlto: { value: new THREE.Color().setRGB(0.045, 0.21, 0.80) }, uBaixo: { value: new THREE.Color().setRGB(0.42, 0.68, 1.0) },
-      uForca: { value: 1.25 },
+      uAlto: { value: new THREE.Color().setRGB(0.05, 0.13, 0.42) }, uBaixo: { value: new THREE.Color().setRGB(1.15, 0.58, 0.26) },
+      uForca: { value: 1.2 },
     },
     vertexShader: `varying vec3 vD;
       void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }`,
@@ -276,19 +277,28 @@ function ceuAzul() {
       void main(){
         vec3 d = normalize(vD);
         float alt = max(d.y, 0.0);
-        vec3 cor = mix(uBaixo, uAlto, pow(alt, 0.42)) * uForca;
-        cor = mix(cor, uBaixo * uForca * 1.12, exp(-alt * 9.0) * 0.55);              // nevoa clara no horizonte
-        if (d.y < 0.0) cor = mix(cor, vec3(0.50, 0.66, 0.80) * uForca, min(1.0, -d.y * 6.0));
-        float s = max(dot(d, normalize(uSol)), 0.0);
-        cor += vec3(1.0, 0.86, 0.62) * (pow(s, 9.0) * 0.22 + pow(s, 90.0) * 0.8) + vec3(1.0, 0.96, 0.88) * smoothstep(0.9993, 0.9997, s) * 30.0;
+        vec3 sol = normalize(uSol);
+        float s = max(dot(d, sol), 0.0);
+        // do lado do sol o horizonte e laranja; do outro lado, rosa-lilas
+        float lado = dot(normalize(d.xz + 1e-5), normalize(sol.xz)) * 0.5 + 0.5;
+        vec3 hor = mix(vec3(0.95, 0.52, 0.52), uBaixo, lado * lado);
+        vec3 meio = mix(vec3(0.46, 0.42, 0.66), vec3(0.78, 0.55, 0.52), lado * lado);
+        vec3 cor = mix(hor, meio, smoothstep(0.0, 0.2, alt));
+        cor = mix(cor, uAlto, smoothstep(0.12, 0.75, alt)) * uForca;
+        if (d.y < 0.0) cor = mix(cor, vec3(0.78, 0.52, 0.40) * uForca, min(1.0, -d.y * 6.0));
+        // o sol baixo: clarao largo, halo e o disco
+        cor += vec3(1.0, 0.48, 0.16) * (pow(s, 5.0) * 0.55 + pow(s, 32.0) * 0.9) + vec3(1.0, 0.75, 0.45) * pow(s, 400.0) * 2.5;
+        cor += vec3(1.0, 0.86, 0.62) * smoothstep(0.9989, 0.9994, s) * 22.0;
         if (d.y > 0.01) {
           vec2 uv = d.xz / (d.y + 0.14) * 0.85 + vec2(uT * 0.005, uT * 0.002);
           float c = fbm(uv) * 0.72 + fbm(uv * 2.9 + 4.0) * 0.28;
           float dens = smoothstep(0.56, 0.72, c);
           float miolo = smoothstep(0.56, 0.95, c);
-          vec3 nuv = mix(vec3(1.75, 1.74, 1.72), vec3(0.95, 1.05, 1.25), miolo * 0.8);  // topo branco, base azulada
-          nuv += vec3(1.0, 0.85, 0.6) * pow(s, 5.0) * 0.5;
-          cor = mix(cor, nuv, dens * smoothstep(0.01, 0.16, d.y) * 0.95);
+          // nuvem: a base acesa de laranja e rosa pelo sol baixo, o miolo lilas na sombra, a borda brilhando
+          float luz = 0.25 + 0.75 * pow(s, 3.0);
+          vec3 nuv = mix(vec3(1.55, 0.86, 0.62) * (0.7 + 0.6 * lado), vec3(0.62, 0.50, 0.70), miolo * (1.0 - 0.6 * luz));
+          nuv += vec3(1.2, 0.6, 0.25) * pow(s, 6.0) * (1.0 - miolo) * 1.6;
+          cor = mix(cor, nuv, dens * smoothstep(0.01, 0.16, d.y) * 0.92);
         }
         gl_FragColor = vec4(cor, 1.0);
         #include <tonemapping_fragment>
@@ -304,7 +314,7 @@ function ceuAzul() {
 // ----------------------------------------------------------------------- cor
 /** o "grade" final: saturacao bem viva (puxando mais o que esta apagado), contraste e um toque quente no claro */
 const COR = {
-  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.3 }, uVib: { value: 0.45 }, uCont: { value: 1.07 }, uQuente: { value: 1.0 } },
+  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.1 }, uVib: { value: 0.22 }, uCont: { value: 1.1 }, uQuente: { value: 1.0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uSat; uniform float uVib; uniform float uCont; uniform float uQuente; varying vec2 vUv;
     void main(){
@@ -330,7 +340,7 @@ const NITIDEZ = {
       vec3 d = texture2D(tDiffuse, vUv + vec2(uPx.x, 0.0)).rgb, e = texture2D(tDiffuse, vUv + vec2(0.0, uPx.y)).rgb;
       vec3 mn = min(c, min(min(a, b), min(d, e))), mx = max(c, max(max(a, b), max(d, e)));
       vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
-      vec3 w = -amp * mix(0.125, 0.2, uForca);
+      vec3 w = -amp * mix(0.125, 0.23, uForca);
       gl_FragColor = vec4(clamp((c + (a + b + d + e) * w) / (1.0 + 4.0 * w), 0.0, 1.0), 1.0);
     }`,
 };
@@ -429,20 +439,20 @@ export const NIVEIS = ['ultra', 'alto', 'leve'];
 
 export function criarVisual(renderer, scene, camera) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.74;
+  renderer.toneMappingExposure = 0.8;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  // sol da tarde, pela frente e pela direita da casa
-  const elev = THREE.MathUtils.degToRad(33), azim = THREE.MathUtils.degToRad(38);     // sol mais baixo: sombras compridas e bem marcadas
+  // final de tarde: o sol baixo, pela frente e pela direita da casa (sombras bem compridas, luz dourada de lado)
+  const elev = THREE.MathUtils.degToRad(13), azim = THREE.MathUtils.degToRad(38);
   const dirSol = new THREE.Vector3(Math.sin(azim) * Math.cos(elev), Math.sin(elev), Math.cos(azim) * Math.cos(elev));
 
   // ceu azul com nuvens
   const ceu = ceuAzul();
   ceu.material.uniforms.uSol.value.copy(dirSol);
   scene.add(ceu);
-  scene.background = new THREE.Color(0x9fc6ee);
-  scene.fog = new THREE.FogExp2(0xbfdcf5, 0.00085);
+  scene.background = new THREE.Color(0xe2a47c);
+  scene.fog = new THREE.FogExp2(0xdcae8e, 0.00085);          // a bruma dourada do fim da tarde
 
   // a luz ambiente vem do proprio ceu (com um chao verde por baixo, que devolve o verde da grama)
   {
@@ -451,13 +461,13 @@ export function criarVisual(renderer, scene, camera) {
     const s2 = new Sky();                     // espalhamento fisico da atmosfera: e dele que sai a cor da luz
     s2.scale.setScalar(1000);
     const u = s2.material.uniforms;
-    u.turbidity.value = 1.2; u.rayleigh.value = 1.3; u.mieCoefficient.value = 0.0035; u.mieDirectionalG.value = 0.86;
+    u.turbidity.value = 3.5; u.rayleigh.value = 2.2; u.mieCoefficient.value = 0.006; u.mieDirectionalG.value = 0.86;
     u.sunPosition.value.copy(dirSol);
     const chao = new THREE.Mesh(new THREE.CircleGeometry(900, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4d8a3a }));
     chao.position.y = -6;
     cena.add(s2, chao);
     scene.environment = pm.fromScene(cena, 0, 1, 2000).texture;
-    scene.environmentIntensity = 0.5;
+    scene.environmentIntensity = 0.62;
     pm.dispose();
   }
 
@@ -466,16 +476,16 @@ export function criarVisual(renderer, scene, camera) {
   csm = new CSM({
     camera, parent: scene, cascades: 4, maxFar: 520, mode: 'custom', shadowMapSize: 2048,
     customSplitsCallback: (n, near, far, breaks) => { breaks.push(0.04, 0.125, 0.36, 1.0); },
-    lightDirection: dirSol.clone().negate(), lightIntensity: 6.4, lightNear: 1, lightFar: 1400, lightMargin: 320,
+    lightDirection: dirSol.clone().negate(), lightIntensity: 7.2, lightNear: 1, lightFar: 1400, lightMargin: 320,
   });
   csm.fade = true;
   csm.lights.forEach((l, i) => {
-    l.color.set(0xffe3b8);
+    l.color.set(0xffb36e);
     l.shadow.bias = -0.00012 * (i + 1);
     l.shadow.normalBias = [0.012, 0.03, 0.08, 0.22][i];
     l.shadow.autoUpdate = false;        // quem decide quando redesenhar cada cascata e o render() la embaixo
   });
-  const preenche = new THREE.DirectionalLight(0xbcd8ff, 0.16);      // contraluz bem fraca, so para abrir as sombras
+  const preenche = new THREE.DirectionalLight(0x9fa8ff, 0.3);      // contraluz bem fraca, so para abrir as sombras
   preenche.position.copy(dirSol).multiplyScalar(-1).setY(0.5);
   scene.add(preenche);
 
@@ -511,6 +521,7 @@ export function criarVisual(renderer, scene, camera) {
   composer.addPass(preNormais);
   composer.addPass(gtao);
   composer.addPass(contorno);
+  contorno.enabled = false;            // sem o traco preto de desenho: imagem realista (as normais dele seguem servindo a oclusao)
   const brilho = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.12, 0.3, 2.6);     // brilho curto: nada de imagem esfumacada
   composer.addPass(brilho);
   composer.addPass(new OutputPass());
@@ -520,6 +531,7 @@ export function criarVisual(renderer, scene, camera) {
   composer.addPass(nitidez);
 
   let nivel = 'ultra', larg = 4, alt = 4, quadroN = 0;
+  const anisMax = renderer.capabilities.getMaxAnisotropy();
   const ENV0 = scene.environmentIntensity, PRE0 = preenche.intensity, EXP0 = renderer.toneMappingExposure;
   let penumbra = 0, comodo = null;        // 0 = la fora, 1 = a camera esta dentro do quarto
   const CADA = [1, 1, 2, 3];             // so a cascata mais longe pula quadro (senao a sombra 'nada' com o carro andando)
@@ -540,6 +552,7 @@ export function criarVisual(renderer, scene, camera) {
       if (feitos.has(m)) return;
       feitos.add(m);
       usaCSM(m);
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap']) if (m[k]) m[k].anisotropy = anisMax;      // textura nitida mesmo vista de lado
       const r = RECEITAS.find(([re]) => re.test(m.name));
       if (r) detalhe(m, r[1]);
       submerso(m);
@@ -681,18 +694,22 @@ export function criarVisual(renderer, scene, camera) {
       nivel = q;
       gtao.enabled = q === 'ultra';
       brilho.enabled = q !== 'leve';
-      nitidez.uniforms.uForca.value = q === 'ultra' ? 0.9 : q === 'alto' ? 0.95 : 1.0;      // mais nitidez quanto menos pixels
+      nitidez.uniforms.uForca.value = 1.0;
       nitidez.enabled = true;
       V.tamanho(larg, alt);
     },
     tamanho(w, h) {
       larg = w; alt = h;
       const pr = Math.min(devicePixelRatio, nivel === 'ultra' ? 2 : nivel === 'alto' ? 1.5 : 1);
+      // superamostragem: a cena e desenhada com mais pontos do que a tela tem e encolhida no fim (cada ponto da tela
+      // vira a media de varios). E o que deixa fio de trigo, corda e beirada lisos e nitidos, sem serrilhado nem borrao
+      const sup = nivel === 'ultra' ? 1.5 : nivel === 'alto' ? 1.25 : 1;
+      const interno = Math.min(pr * sup, 3, 4096 / Math.max(w, h));
       renderer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
-      composer.setPixelRatio(pr);
+      composer.setPixelRatio(interno);
       composer.setSize(w, h);
-      nitidez.uniforms.uPx.value.set(1 / (w * pr), 1 / (h * pr));
+      nitidez.uniforms.uPx.value.set(1 / (w * pr), 1 / (h * pr));      // o realce final trabalha no ponto da TELA
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       csm.updateFrustums();
