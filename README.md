@@ -1,10 +1,17 @@
 # Monster Caixa — o cais da casa no rio
 
-Carrinho monster truck de papelão correndo num cais de madeira em volta de uma casa de palafitas,
-no meio de um laguinho de água cristalina fechado pela mata. Tudo modelado no Blender e jogável no navegador, com luz
-realista e traço preto de desenho.
+**ToyRacers**: carrinho monster truck de papelão correndo num cais de madeira em volta de uma casa de palafitas,
+num laguinho de água cristalina no meio de um campo aberto, com uma fazenda e montanhas em volta. Tudo modelado no
+Blender e jogável no navegador, com luz realista e traço preto de desenho.
 
 **Jogar:** https://game-three-omega-54.vercel.app (Vercel) · https://gustavoribassilestrino.github.io/game/ (GitHub Pages)
+
+## O menu
+
+O jogo abre no menu, por cima da cena rodando: **Jogar**, **Configurações**, **Garagem** e **Sair**. Na garagem o
+carrinho gira no meio da tela (arraste para girar) e dá para trocar a cor dele (papelão, vermelho, laranja, amarelo,
+verde, azul, roxo, rosa, grafite ou branco); a cor fica guardada para a próxima vez. Na pausa, o botão **Menu** volta
+para cá.
 
 ## A corrida
 
@@ -55,17 +62,29 @@ Uma volta de 1404 unidades (uns 65 s), bem mais difícil que a primeira:
 Rampas de salto no topo do morro, na margem e no alto da ponte: o carro voa alto e cai longe. Dentro do túnel o
 som fica abafado (motor, batidas e a música), como debaixo d'água. Meio-fio vermelho e branco corrido dos dois lados (sem vão). Pelo caminho há cones, pneus, barris, caixotes e uma
 barreira: **os caixotes quebram em tábuas** e **os pneus saem voando**. Bater forte na beirada joga o carro de volta
-(quica, a carroceria chacoalha, voam lascas). A gravidade é pesada: no alto dos morros e na subida os pneus seguram
+(quica, a carroceria chacoalha, voam lascas).
+
+**Grades de madeira:** em cinco trechos da beirada sobre o rio (do lado de fora das curvas) a corda dá lugar a uma
+cerca de madeira. Encostar nela não faz nada, mas uma pancada forte de lado arrebenta a cerca: as tábuas voam, o
+carro cai no rio (tchibum, gotas e uma onda abrindo na água) e, 2 s depois, volta para o meio da pista um pouco
+antes de onde caiu, piscando por um instante (sem bater em ninguém) até ficar firme de novo. O buraco na cerca fica
+aberto até recomeçar a corrida. **Pulo torto:** se o carro sai de um tombo indo muito para o lado e passa voando por
+cima da beirada, também cai e volta do mesmo jeito; se aterrissa ainda no cais, escorrega de volta para a pista. A gravidade é pesada: no alto dos morros e na subida os pneus seguram
 menos e o carro sai de frente nas curvas. O minimapa no canto mostra a pista (o túnel em azul, a casa em marrom),
 a chegada e o carro.
 
-Em volta: árvores redondas de copa fofa, moitas com flores roxas, capim, pedras com musgo, palmeirais, aguapés e
-vitórias-régias com flor na água azul, uma cachoeira na margem esquerda (de frente para a reta da ponte), descendo de uma montanha com um riacho no alto, com a água correndo, névoa subindo e ondas abrindo no rio, a mata
-fechada até o horizonte e a serra azulada lá longe. Sol da tarde forte e baixo, cores bem saturadas, e o sol entra
-em fachos com poeira pelas frestas da parede da casa.
+Em volta: um campo aberto e limpo, só grama, com plantações em canteiros (trigo dourado, milho, girassóis,
+repolhos, abóboras e terra arada) separados por corredores de grama. No meio do campo fica a **fazenda**: celeiro
+vermelho de telhado de ardósia em duas águas quebradas, portas em X, cúpula com galo, alpendre com barris e fardos
+de feno, silo de pedra creme com cintas laranja e cúpula vermelha, cerca de madeira e lampiões. Lá no fundo, uma
+**serra em volta do campo inteiro**, verde embaixo, rocha azulada no meio e neve nos picos mais altos. Na água azul,
+juncos, aguapés e vitórias-régias com flor; uma cachoeira na margem esquerda (de frente para a reta da ponte),
+descendo de uma montanha com um riacho no alto, com a água correndo, névoa subindo e ondas abrindo no rio. Sol da
+tarde forte e baixo, cores bem saturadas, e o sol entra em fachos com poeira pelas frestas da parede da casa.
 
-O lago é pequeno, só o da casa: a mata fecha bem perto das margens. Longe da câmera as árvores, moitas e pedras
-trocam por versões mais leves, para o jogo rodar com mais FPS sem perder a qualidade de perto.
+O cenário fica sempre desenhado (com as sombras) enquanto você está na pista: nada aparece só quando o carro chega
+perto. Só os corais e as coisinhas do fundo do rio aparecem mais perto, e as plantações não fazem sombra (ficam
+longe da pista e pesariam muito).
 
 Os carrinhos batem de verdade: cada um é uma caixa com o tamanho do carro e, na trombada, eles se empurram
 e quicam sem entrar um no outro.
@@ -79,18 +98,20 @@ boias e barris, e folhas descem com a correnteza.
 
 `?teste` na URL abre a antiga pista de teste da suspensão. `?q=ultra|alto|leve` força a
 qualidade gráfica (sem isso o jogo baixa sozinho se o computador não der conta; nos níveis mais
-leves os corais, as plantas e as árvores aparecem só mais perto).
+leves os corais e as plantas do fundo do rio aparecem só mais perto).
 
 ## Como é feito
 
 - `index.html`, `style.css`, `main.js` — o jogo (three.js via CDN, sem build): física, turbo,
-  câmera, a corrida. `hud.js` — o painel. `corrida.js` — os rivais.
+  câmera, a corrida, a queda no rio e a volta piscando. `menu.js` — o menu inicial e a garagem. `hud.js` — o
+  painel. `corrida.js` — os rivais.
 - `visual.js` — céu, sol, sombras em cascata, oclusão de ambiente, traço preto de desenho
   (contorno por profundidade e normais), a água do rio (ondinhas, reflexo, espuma no raso),
   a cor e as cáusticas debaixo d'água, brilho, nitidez e o detalhe procedural dos materiais.
 - `pista.js` — monta o circuito a partir de `assets/pista/circuito.json`, responde altura e
   limites da pista para a física, mostra os corais e as plantas só perto da câmera, anima o que
-  boia, as folhas e os peixes, e cuida dos objetos que o carro derruba.
+  boia, as folhas e os peixes, cuida dos objetos que o carro derruba, das grades de madeira que quebram e do
+  respingo na água.
 - `som.js` — som de carrinho de brinquedo (rodinha de plástico rolando no chão e o zunido do motorzinho de fricção), turbo, freio, batidas (caixote quebrando, pneu, pancada na beirada), o
   "tchibum" na água, o rio, buzina e o eco dentro da casa e do túnel, tudo sintetizado na hora (WebAudio), sem
   arquivos de áudio. Sem música de fundo.
@@ -99,6 +120,8 @@ leves os corais, as plantas e as árvores aparecem só mais perto).
 - `blender/build_monster_caixa.py` — monta o carrinho no Blender por script (`-- dirigir leve` faz a versão leve dos adversários).
 - `blender/pista/` — scripts do Blender: `contorno_casa.py` desenha o traçado (retas e arcos: pela
   casa, pela margem, pela frente e pelo túnel; `mapa_pista.py` desenha o mapa visto de cima para conferir), `build_casa_rio.py` modela a casa de palafitas, `build_rio.py` faz o cais, o
-  leito, as margens, os corais, os peixes e o `circuito.json`, e `build_tudo.py` refaz e exporta tudo.
+  leito, as margens, os corais, os peixes, os trechos de grade e o `circuito.json`, `build_fazenda.py` faz o
+  celeiro, o silo, as plantações, a cerca e a serra em volta, `build_natureza.py` as copas redondas (metaballs) e as
+  moitas, e `build_tudo.py` refaz e exporta tudo.
 
 Rodar localmente: `python -m http.server 8123` nesta pasta e abrir http://localhost:8123.

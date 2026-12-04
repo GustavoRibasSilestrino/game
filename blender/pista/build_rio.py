@@ -35,6 +35,9 @@ import contorno_casa as cc
 import build_casa as bc
 import build_casa_rio as cr
 import build_natureza as bn
+import build_fazenda as bf
+
+CAMPO = True             # campo aberto da fazenda (sem mata): canteiros, celeiro, silo e montanhas em volta
 
 K = cc.K                 # a casa e as plantas soltas: metros x K = unidades do jogo
 Y0 = 2.2                 # altura do asfalto acima da agua (no plano)
@@ -52,6 +55,7 @@ CHAVES = []
 ONDAS = []
 YT = -8.0                # o tabuleiro no fundo do tunel (bem abaixo da agua)
 RT = 6.5                 # raio do tubo de vidro (nasce nas beiradas do cais)
+GRADES = []              # trechos de grade de madeira na beirada: {"lado", "u0", "u1"}
 ZONAS = {}               # "casa": (u0, u1) por dentro do deque e da casa; "tunel": (u0, u1) debaixo do tubo
 
 
@@ -88,8 +92,8 @@ LINHA_U, LARGADA_U = 22.0, 8.0
 TOTAL = 0.0
 PECAS = []
 # o quanto sobra de triangulos na versao de longe de cada modelo (o jogo troca a partir de uma distancia)
-LEVE = {"SM_Arvore_A": 0.09, "SM_Arvore_B": 0.1, "SM_Arvore_C": 0.12, "SM_Arvore_D": 0.15, "SM_Arvore_E": 0.2,
-        "SM_Palmeira": 0.2, "SM_Moita": 0.12, "SM_Pedra_Musgo": 0.25}
+# sem versao de longe: a natureza nova ja e leve e fica sempre inteira na tela (com sombra), sem trocar de modelo
+LEVE = {}
 
 
 # ----------------------------------------------------------------- perfil e poses
@@ -669,7 +673,7 @@ def mata_fundo(colecao, mt, rng, perto):
             raio, alt = rng.uniform(9.0, 16.0) * e, rng.uniform(10.0, 18.0) * e
             y = max(alt_chao(x, z), -0.5) + alt * 0.9
             M = fatias[int((a % (2 * math.pi)) / (2 * math.pi) * 8) % 8]
-            _copa_barata(M, copas, (x, y, z), raio, alt, rng)
+            bn.domo(M, mt["nat"]["folha"], (x, y, z), raio, alt, rng, rng.choice(("verde", "oliva", "escura", "verde")))
             feitas += 1
     nomes = []
     for i, M in enumerate(fatias):
@@ -1012,6 +1016,44 @@ def cais(colecao, mt, est, passo, rng):
             u += 3.0
     sem_traco = lambda u: any(abs(u - s) < 3.2 for s in setas) or abs(u - LINHA_U) < 2.0
 
+    # grades de madeira: alguns trechos da beirada sobre o rio (de preferencia do lado de fora das curvas) trocam a
+    # corda por uma cerca que o jogo monta e que quebra numa batida forte (o carrinho cai no rio)
+    GRADES.clear()
+    postes = [e for e in laco[:n] if e["k"] % CADA == 0 and not zona(e["u"])]
+    for sg in (1, -1):
+        def ok(e):
+            N, _ = eixos(e["g"])
+            if abs(e["u"] - LINHA_U) < 30 or abs(e["u"] - LINHA_U + TOTAL) < 30 or abs(e["u"] - LINHA_U - TOTAL) < 30:
+                return False
+            if sg * curv(e["u"]) > 1 / 200:            # lado de dentro da curva: ninguem bate ali
+                return False
+            for dd in (D_POSTE, MEIA + 4.0, MEIA + 9.0):
+                p = Vector((e["x"], 0.0, e["z"])) + N * (sg * dd)
+                if alt_chao(p.x, p.z) > AGUA - 1.0:
+                    return False
+            return True
+        run = []
+        for e in postes + [None]:
+            if e is not None and ok(e) and (not run or e["u"] - run[-1]["u"] < CADA * passo * 1.5):
+                run.append(e)
+                continue
+            if len(run) >= 4:
+                meio = run[len(run) // 2 - 3: len(run) // 2 + 3] if len(run) > 6 else run
+                nota = max(abs(curv(x["u"])) for x in meio)
+                GRADES.append({"lado": sg, "u0": round(meio[0]["u"], 3), "u1": round(meio[-1]["u"], 3), "nota": nota})
+            run = [e] if e is not None and ok(e) else []
+    # as melhores (curvas mais fechadas), espalhadas pela volta
+    escolha = []
+    for g in sorted(GRADES, key=lambda g: -g["nota"]):
+        um = (g["u0"] + g["u1"]) / 2
+        if all(min(abs(um - (h["u0"] + h["u1"]) / 2), TOTAL - abs(um - (h["u0"] + h["u1"]) / 2)) > 140 for h in escolha):
+            escolha.append(g)
+        if len(escolha) >= 6:
+            break
+    GRADES[:] = sorted(({k: v for k, v in g.items() if k != "nota"} for g in escolha), key=lambda g: g["u0"])
+    print("GRADES", GRADES)
+    na_grade = lambda u, sg: any(g["lado"] == sg and g["u0"] - 0.1 <= u <= g["u1"] + 0.1 for g in GRADES)
+
     ult_lamp, ult_boia, lado_lamp = -1e9, -1e9, 1
     for j in range(n):
         e, f = laco[j], laco[j + 1]
@@ -1033,7 +1075,10 @@ def cais(colecao, mt, est, passo, rng):
             giro = e["g"] if sg > 0 else e["g"] + math.pi
             if abs(e["u"] - LINHA_U) < 1.5:
                 continue                     # o portico ocupa esse lugar
-            put("SM_Cais_Lampiao" if lamp == sg else "SM_Cais_Poste_Topo", p.x, p.y, p.z, giro)
+            if not na_grade(e["u"], sg):     # na grade de madeira (do jogo) fica so a estaca, sem o topo
+                put("SM_Cais_Lampiao" if lamp == sg else "SM_Cais_Poste_Topo", p.x, p.y, p.z, giro)
+            elif lamp == sg:
+                ult_lamp = -1e9
             chao = alt_chao(p.x, p.z)
             pe = chao - 1.5
             put("SM_Cais_Poste_Haste", p.x, pe, p.z, giro, 1, p.y - 1.0 - pe, 1)
@@ -1077,6 +1122,8 @@ def cais(colecao, mt, est, passo, rng):
             Nb, _ = eixos(eb["g"])
             for sg in (1, -1):
                 if abs(ea["u"] - LINHA_U) < 1.5 or abs(eb["u"] - LINHA_U) < 1.5:
+                    continue
+                if na_grade((ea["u"] + eb["u"]) / 2, sg):
                     continue
                 pa = Vector((ea["x"], ea["y"] + 0.74, ea["z"])) + Na * (sg * D_POSTE)
                 pb = Vector((eb["x"], eb["y"] + 0.74, eb["z"])) + Nb * (sg * D_POSTE)
@@ -1283,16 +1330,22 @@ def build():
         novo("SM_Pedra_%d" % (i + 1), lambda M, i=i, ach=ach, cor=cor: m_pedra(M, mt, random.Random(40 + i), ach, cor), vivo=85.0)
     novo("SM_Seixos", lambda M: m_seixos(M, mt, random.Random(12)), vivo=85.0)
     novo("SM_Junco", lambda M: m_junco(M, mt, random.Random(9)), vivo=70.0)
-    for v in range(3):                       # arvores low-poly facetadas (sombreamento chapado: vivo baixo)
+    for v in range(0 if CAMPO else 3):       # arvores low-poly facetadas (sombreamento chapado: vivo baixo)
         novo("SM_Arvore_%d" % (v + 1), lambda M, v=v: m_arvore_lp(M, mt, random.Random(1 + v), v), vivo=4.0)
-    novo("SM_Arvore_Ipe_Rosa", lambda M: m_arvore_lp(M, mt, random.Random(11), 0, mt["ipe_rosa"]), vivo=4.0)
-    novo("SM_Arvore_Ipe_Amarelo", lambda M: m_arvore_lp(M, mt, random.Random(12), 2, mt["ipe_amar"]), vivo=4.0)
-    novo("SM_Palmeira_1", lambda M: m_palmeira(M, mt, random.Random(13), 0), vivo=70.0)
-    novo("SM_Palmeira_2", lambda M: m_palmeira(M, mt, random.Random(14), 1), vivo=70.0)
+    if not CAMPO:
+      novo("SM_Arvore_Ipe_Rosa", lambda M: m_arvore_lp(M, mt, random.Random(11), 0, mt["ipe_rosa"]), vivo=4.0)
+      novo("SM_Arvore_Ipe_Amarelo", lambda M: m_arvore_lp(M, mt, random.Random(12), 2, mt["ipe_amar"]), vivo=4.0)
+      novo("SM_Palmeira_1", lambda M: m_palmeira(M, mt, random.Random(13), 0), vivo=70.0)
+      novo("SM_Palmeira_2", lambda M: m_palmeira(M, mt, random.Random(14), 1), vivo=70.0)
     novo("SM_Aguape", lambda M: m_aguape(M, mt, random.Random(15)), vivo=50.0)
     # a natureza de desenho animado (arvores redondas, moitas, capim, pedras com musgo, vitorias-regias)
     for nome_, fn_ in bn.modelos(mt):
+        if CAMPO and nome_.startswith(("SM_Arvore", "SM_Moita")):
+            continue
         novo(nome_, fn_, vivo=bn.VIVO.get(nome_, 60.0))
+    # a fazenda: celeiro, silo, a roca e a cerca
+    for nome_, fn_, vivo_ in bf.modelos(mt):
+        novo(nome_, fn_, vivo=vivo_)
     # as plantas da casa (em metros) tambem entram na conta do tamanho
     for nome in ("Arbusto_Folhas", "Arbusto_Folhao", "Arbusto_Capim", "Arbusto_Recorte", "Flor", "Trevo"):
         o = bpy.data.objects.get("SM_" + nome)
@@ -1329,7 +1382,7 @@ def build():
     trechos += tunel(c, mt, est + [dict(est[0], u=TOTAL, k=n)], passo)
     leito(c, mt, perto)
     trechos.append("SM_Rio_Leito")
-    trechos += mata_fundo(c, mt, random.Random(77), perto)
+    trechos += bf.serra(c, mt, random.Random(77), alt_chao) if CAMPO else mata_fundo(c, mt, random.Random(77), perto)
     put = lambda nome, *v: inst.setdefault(nome, []).append([round(float(a), 4) for a in v])
     for nome_ in bn.cachoeira(c, mt) + morro_cachoeira(c, mt):
         tam[nome_] = (31.0, 30.0)
@@ -1338,6 +1391,11 @@ def build():
     CACH["x"], CACH["z"] = xc_, zc_
     for nome_ in ("SM_Cachoeira", "SM_Cachoeira_Agua", "SM_Cachoeira_Espuma", "SM_Cachoeira_Morro", "SM_Cachoeira_Riacho"):
         put(nome_, xc_, 0.0, zc_, math.pi / 2)
+    livre_campo = lambda x, z, f=0.0: True
+    if CAMPO:
+        nomes_c, livre_campo = bf.campo(c, mt, random.Random(55), perto, terra, alt_chao, put, tam,
+                                        [(xc_ - 70.0, zc_, 175.0)])
+        trechos += nomes_c
     # pilares que seguram o tabuleiro do tunel, la no fundo
     for e in est:
         if e["k"] % 6 or zona(e["u"]) != "tunel" or e["y"] > -0.5:
@@ -1367,7 +1425,7 @@ def build():
     nomes_perto = ("SM_Arvore_B", "SM_Arvore_C", "SM_Arvore_C", "SM_Arvore_D", "SM_Arvore_D", "SM_Arvore_E")
     for lado in (1, -1):
         z = -560.0
-        while z < 560.0:
+        while z < 560.0 and not CAMPO:
             z += rng.uniform(9.0, 18.0)
             for _ in range(3):
                 e = rng.uniform(40.0, 300.0) * (1.0 if rng.random() < 0.75 else 1.6)
@@ -1380,7 +1438,7 @@ def build():
                 put(nome, x, alt_chao(x, z) - 0.6, z, rng.uniform(0, 6.28), es, es * rng.uniform(0.9, 1.15), es)
         # palmeirais: buritis e carandas em grupos pela margem e no campo alagado
         z = -520.0
-        while z < 520.0:
+        while z < 520.0 and not CAMPO:
             z += rng.uniform(18.0, 40.0)
             e0 = rng.uniform(-4.0, 160.0)
             for _ in range(rng.randrange(2, 7)):
@@ -1396,7 +1454,7 @@ def build():
                     rng.uniform(-0.08, 0.08))
         # arvores menores mais perto da pista (no lugar das moitas grandes que avancavam sobre o cais)
         z = -700.0
-        while z < 700.0:
+        while z < 700.0 and not CAMPO:
             z += rng.uniform(8.0, 20.0)
             e = rng.uniform(14.0, 75.0)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
@@ -1413,7 +1471,7 @@ def build():
             e = rng.uniform(-6.0, 3.0)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
             es = rng.uniform(2.2, 3.8)
-            if not folga_ok(x, z, tam["SM_Junco"][0] * es) or na_casa(x, z, 2.0):
+            if not folga_ok(x, z, tam["SM_Junco"][0] * es) or na_casa(x, z, 2.0) or (CAMPO and abs(terra(x, z)) > 7.0):
                 continue
             put("SM_Junco", x, max(alt_chao(x, z), -1.2), z, rng.uniform(0, 6.28), es, es * rng.uniform(0.8, 1.2), es)
             if rng.random() < 0.18:
@@ -1430,6 +1488,8 @@ def build():
             e = rng.uniform(-3.0, 120.0) * (1.0 if rng.random() < 0.7 else 0.35)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
             r = rng.random()
+            if CAMPO and (r < 0.44 or not livre_campo(x, z, 6.0)):
+                continue                          # campo limpo: so uns tufos de capim fora dos canteiros
             if r < 0.34:
                 nome, es = ("SM_Moita_Flor" if rng.random() < 0.45 else "SM_Moita"), rng.uniform(1.4, 2.6)
             elif r < 0.44:
@@ -1451,6 +1511,8 @@ def build():
             else:
                 nome, es = "Trevo", rng.uniform(0.8, 1.4)
             giro = rng.uniform(0, 6.28)
+            if not livre_campo(x, z, 4.0):
+                continue
             if not folga_ok(x, z, tam[nome][0] * es, 2.0) or any(math.hypot(x - a, z - b) < 12 for a, b in arvores[-200:]):
                 continue
             jput(nome, x, z, giro, es)
@@ -1605,7 +1667,7 @@ def build():
         es = rng_m.uniform(2.6, 5.0)
         put("SM_Pedra_Musgo_%d" % rng_m.randrange(1, 4), CACH["x"] + zl, h * rng_m.uniform(0.25, 0.9) - 1.0, CACH["z"] - xl,
             rng_m.uniform(0, 6.28), es, es * rng_m.uniform(0.9, 1.3), es)
-    for _ in range(140):
+    for _ in range(0 if CAMPO else 140):
         xl, zl = rng_m.uniform(-110, 110), rng_m.uniform(-160, -12)
         h = morro_y(xl, zl)
         if h < 4.0 or abs(xl) < 14.0:
@@ -1642,6 +1704,7 @@ def build():
         "obstaculos": obst,
         "acessorios": [], "muros": {}, "cores": [], "extras": [],
         "agua": {"y": AGUA, "x0": -290.0, "x1": 206.0, "z0": -375.0, "z1": 335.0, "fluxo": list(FLUXO), "vel": 1.4},
+        "grades": GRADES,
         "tunel": {"u0": round(ZONAS["tunel"][0], 3), "u1": round(ZONAS["tunel"][1], 3), "R": RT},
         "corredor_casa": {"u0": round(ZONAS["casa"][0], 3), "u1": round(ZONAS["casa"][1], 3),
                           "x0": -cr.BX * K, "x1": cr.BX * K, "z0": cr.BZ0 * K, "z1": cr.BZ1 * K,

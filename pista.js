@@ -21,28 +21,20 @@ const PROP = {
 const CARRO = 0.66;
 
 /**
- * Ate onde cada coisa espalhada aparece (unidades do jogo). O resto e desenhado sempre.
- * Debaixo d'agua a propria agua ja apaga o que esta longe, entao corais e companhia so existem perto da camera.
+ * Ate onde cada coisa espalhada aparece (unidades do jogo). Tudo o que fica fora d'agua (arvores, moitas, pedras,
+ * o cais) e desenhado SEMPRE, inteiro e com sombra: nada aparece ou troca de modelo enquanto o carro anda.
+ * So o fundo do rio fica perto da camera: debaixo d'agua a propria agua ja apaga o que esta longe.
  */
 const ALCANCE = [
   [/^SM_(Coral|Anemona|Alga)/, 110],
   [/^SM_(Ourico|Estrela|Concha|Seixos)/, 80],
-  [/^SM_Junco/, 170],
-  [/^SM_Pedra/, 240],
-  [/^SM_Arvore/, 520],
-  [/^SM_Palmeira/, 440],
-  [/^SM_Moita/, 230],
-  [/^SM_Tufo_Capim/, 140],
-  [/^SM_Pedra_Musgo/, 380],
-  [/^SM_Cais_(Poste|Amarra|Travessa|Boia)/, 340],
 ];
-/** a partir de onde entra a versao leve do modelo (o "_LOD" exportado do Blender), sem sombra */
-const LEVE_A_PARTIR = [[/^SM_Arvore_A/, 170], [/^SM_Arvore_B/, 150], [/^SM_Arvore/, 120], [/^SM_Palmeira/, 120], [/^SM_Moita/, 70],
-  [/^SM_Pedra_Musgo/, 90]];
+/** (sem versao leve de longe: a natureza nova ja e barata) */
+const LEVE_A_PARTIR = [];
 /** ate onde a grama de fio aparece (ela vai encolhendo antes, sem corte seco) */
 const GRAMA_ALC = 95;
 /** o que nao faz sombra (fica debaixo d'agua ou e miudo demais para a sombra aparecer) */
-const SEM_SOMBRA = /^SM_(Tufo_Capim|Cachoeira_Agua|Cachoeira_Espuma|Coral|Anemona|Alga|Ourico|Estrela|Concha|Seixos|Peixe|Nenufar|Ninfeia|Aguape|Folha|Cais_Amarra|Cais_Poste_Haste)/;
+const SEM_SOMBRA = /^SM_(Tufo_Capim|Cachoeira_Agua|Cachoeira_Espuma|Coral|Anemona|Alga|Ourico|Estrela|Concha|Seixos|Peixe|Nenufar|Ninfeia|Aguape|Folha|Cais_Amarra|Cais_Poste_Haste|Girassol|Milho|Repolho|Abobora|Trevo)/;
 
 export async function carregarPista({ loader, scene, visual, aviso }) {
   const D = await (await fetch('assets/pista/circuito.json')).json();
@@ -53,6 +45,30 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   })));
   const [gPecas, gAcess, gCasa] = glbs;
   for (const g of glbs) visual.prepara(g.scene);
+  // as copas das arvores e moitas balancam de leve com o vento (mais no alto, cada arvore no seu tempo)
+  const tVento = { value: 0 };
+  for (const g of glbs) g.scene.traverse((m) => {
+    if (!m.isMesh || !/^MAT_Arvore3_Copa/.test(m.material.name)) return;
+    injeta(m.material, 'vento', (sh) => {
+      sh.uniforms.uVento = tVento;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uVento;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          {
+            float vAlt = max(position.y - 3.0, 0.0);
+            vec3 vBase = vec3(0.0);
+            #ifdef USE_INSTANCING
+              vBase = instanceMatrix[3].xyz;
+            #endif
+            float vFase = dot(vBase.xz, vec2(0.071, 0.053));
+            float vOnda = sin(uVento * 1.15 + vFase) * 0.6 + sin(uVento * 2.3 + vFase * 1.7 + position.x * 0.25) * 0.4;
+            transformed.xz += vec2(0.8, 0.45) * vOnda * vAlt * 0.0065;
+            transformed.y += sin(uVento * 3.1 + vFase + position.z * 0.4) * vAlt * 0.0025;
+          }`);
+      // folha deixa passar luz: o lado de sombra da copa nao fica preto (claridade verde, como nos desenhos)
+      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * 0.2;');
+    });
+  });
 
   /** procura o modelo em todos os arquivos */
   const modelo = (nome) => {
@@ -224,7 +240,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   for (const nome of D.trechos) {
     const o = modelo(nome);
     raiz.add(o);
-    if (/^SM_(Rio_Leito|Mata_Fundo|Serra)/.test(nome)) o.traverse((m) => { if (m.isMesh) m.castShadow = false; });
+    if (/^SM_(Rio_Leito|Mata_Fundo|Serra|Campo)/.test(nome)) o.traverse((m) => { if (m.isMesh) m.castShadow = false; });
   }
 
   // ---------------------------------------------- o tunel de vidro no fundo do rio e o corredor dentro da casa
@@ -326,7 +342,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     lote('SM_' + nome, lista.length, (i, m) => {
       const [x, z, giro, e, y = 0] = lista[i];
       m.compose(v.set(x, y, z), q.setFromAxisAngle(eixoY, giro), esc.setScalar(e)).premultiply(ESC_K);
-    }, (i) => [lista[i][0] * K, lista[i][1] * K], miudo ? 150 : 280, !miudo);
+    }, (i) => [lista[i][0] * K, lista[i][1] * K], Infinity, !miudo);
   }
   // a cachoeira: a agua desce em faixas claras que correm (grandes, para dar para ver de longe) e fios finos por cima;
   // o riacho no alto da montanha corre do mesmo jeito; na base sobe nevoa, a espuma pulsa e o rio abre ondas em roda
@@ -630,6 +646,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   function animaRio(dt, cam) {
     tRio += dt;
     tCach.value = tRio;
+    tVento.value = tRio;
     animaCachoeira(dt, cam);
     const t = tRio, cx = cam.x, cz = cam.z;
     for (const b of boiando) {
@@ -744,7 +761,51 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
       ls.m.visible = true; ls.vivo = true; ls.t = 3.5; ls.agua = false; ls.r = t * 0.3;
     }
   };
+  // tchibum: gotas que sobem e caem de volta e uma onda redonda que abre na agua
+  const gotas = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
+    new THREE.MeshStandardMaterial({ color: 0xeef8ff, roughness: 0.12, transparent: true, opacity: 0.85 }), 40);
+  gotas.frustumCulled = false; gotas.count = 0; gotas.name = 'gotas';
+  raiz.add(gotas);
+  const gota = Array.from({ length: 40 }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), r: 0, vivo: false }));
+  const onda = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+  onda.visible = false;
+  raiz.add(onda);
+  let tOnda = 9;
+  const mxG = new THREE.Matrix4(), qG = new THREE.Quaternion(), eG = new THREE.Vector3();
+  P.respingo = (x, z, f) => {
+    const k = 0.6 + Math.min(1, f / 10);
+    for (const g of gota) {
+      const a = Math.random() * Math.PI * 2, h = (1.2 + Math.random() * 2.6) * k;
+      g.vivo = true;
+      g.p.set(x + Math.cos(a) * 0.6, AGUA_Y, z + Math.sin(a) * 0.6);
+      g.v.set(Math.cos(a) * h, (4 + Math.random() * 5) * k, Math.sin(a) * h);
+      g.r = 0.07 + Math.random() * 0.12;
+    }
+    onda.position.set(x, AGUA_Y + 0.04, z);
+    tOnda = 0; onda.visible = true;
+  };
+  function passoRespingo(dt) {
+    let n = 0;
+    for (const g of gota) {
+      if (!g.vivo) continue;
+      g.v.y -= 22 * dt;
+      g.p.addScaledVector(g.v, dt);
+      if (g.p.y < AGUA_Y - 0.2 && g.v.y < 0) { g.vivo = false; continue; }
+      gotas.setMatrixAt(n++, mxG.compose(g.p, qG, eG.setScalar(g.r)));
+    }
+    gotas.count = n;
+    if (n) gotas.instanceMatrix.needsUpdate = true;
+    if (onda.visible) {
+      tOnda += dt;
+      const k = tOnda / 1.5;
+      onda.scale.setScalar(1 + k * 6);
+      onda.material.opacity = 0.75 * (1 - k);
+      if (k >= 1) onda.visible = false;
+    }
+  }
   function passoLascas(dt) {
+    passoRespingo(dt);
     for (const ls of lascas) {
       if (!ls.vivo) continue;
       ls.t += dt;
@@ -896,7 +957,111 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
       o.obj.position.set(o.x, o.y, o.z);
     }
   }
-  P.obst = obst; P.passoObst = passoObst; P.reiniciaObst = reiniciaTudo;
+  P.obst = obst; P.passoObst = passoObst;
+
+  // ------------------------------------------------ grades de madeira na beirada (no lugar da corda): batida forte quebra
+  // Cada trecho vira paineis de ~2 de comprimento (estaca + duas travessas + uma diagonal), todos num InstancedMesh so.
+  // O main.js pergunta grade(u, lado) quando o carro encosta na beirada e chama quebraGrade() na pancada.
+  const pecaU = (u) => {
+    u = ((u % total) + total) % total;
+    let lo = 0, hi = N - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (cum[mid] <= u) lo = mid; else hi = mid - 1; }
+    return [lo, u - cum[lo]];
+  };
+  const D_GRADE = ZEB + 0.95, ALT_G = 0.95, PAINEL = 2.0;
+  const paineis = [];
+  const pecasG = [];                   // { mx, sx, sy, sz, cor }
+  {
+    const eZ = new THREE.Vector3(0, 0, 1), dir = new THREE.Vector3(), mid = new THREE.Vector3(), qq = new THREE.Quaternion(), es = new THREE.Vector3();
+    const pt = (u, lado, y) => { const [i, s] = pecaU(u); const p = ponto(i, s, lado * D_GRADE); return new THREE.Vector3(p.x, alturaU(u) + y, p.z); };
+    const tabua = (painel, a, b, larg, alt, cor) => {
+      dir.subVectors(b, a); const comp = dir.length();
+      qq.setFromUnitVectors(eZ, dir.normalize());
+      mid.addVectors(a, b).multiplyScalar(0.5);
+      painel.pecas.push(pecasG.length);
+      pecasG.push({ mx: new THREE.Matrix4().compose(mid, qq, es.set(larg, alt, comp + 0.06)), sx: larg, sy: alt, sz: comp, cor });
+    };
+    const estaca = (painel, u, lado) => {
+      const b = pt(u, lado, 0), [i, s] = pecaU(u);
+      qq.setFromAxisAngle(eixoY, tang(i, s));
+      b.y += (ALT_G + 0.1) / 2;
+      painel.pecas.push(pecasG.length);
+      pecasG.push({ mx: new THREE.Matrix4().compose(b, qq, es.set(0.2, ALT_G + 0.1, 0.2)), sx: 0.2, sy: ALT_G + 0.1, sz: 0.2, cor: 0x8a5428 });
+    };
+    for (const G of D.grades || []) {
+      const n = Math.max(1, Math.round((G.u1 - G.u0) / PAINEL)), du = (G.u1 - G.u0) / n;
+      for (let k = 0; k < n; k++) {
+        const u0 = G.u0 + k * du, u1 = u0 + du;
+        const painel = { lado: G.lado, u0, u1, quebrado: false, pecas: [] };
+        estaca(painel, u0, G.lado);
+        if (k === n - 1) estaca(painel, u1, G.lado);
+        for (const y of [0.4, 0.8]) tabua(painel, pt(u0, G.lado, y), pt(u1, G.lado, y), 0.09, 0.17, 0xc98b4b);
+        tabua(painel, pt(u0 + 0.12, G.lado, k % 2 ? 0.8 : 0.4), pt(u1 - 0.12, G.lado, k % 2 ? 0.4 : 0.8), 0.07, 0.13, 0xb37538);
+        paineis.push(painel);
+      }
+    }
+  }
+  const matGrade = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, name: 'MAT_Grade' });
+  const matGradeLasca = new THREE.MeshStandardMaterial({ color: 0xc08245, roughness: 0.85 });
+  visual.material(matGrade); visual.material(matGradeLasca);
+  const instG = pecasG.length ? new THREE.InstancedMesh(geoTabua, matGrade, pecasG.length) : null;
+  const zeroMx = new THREE.Matrix4().makeScale(0, 0, 0), corG = new THREE.Color();
+  const montaGrades = () => {
+    if (!instG) return;
+    pecasG.forEach((g, k) => { instG.setMatrixAt(k, g.mx); instG.setColorAt(k, corG.setHex(g.cor)); });
+    for (const p of paineis) p.quebrado = false;
+    instG.instanceMatrix.needsUpdate = true;
+    if (instG.instanceColor) instG.instanceColor.needsUpdate = true;
+  };
+  if (instG) {
+    instG.name = 'grades';
+    instG.castShadow = true; instG.receiveShadow = true;
+    montaGrades();
+    instG.computeBoundingSphere();
+    raiz.add(instG);
+  }
+  /** o painel de grade em u (na volta) do lado (+1 esquerda, -1 direita), ou null */
+  P.grade = (u, lado) => {
+    if (!paineis.length) return null;
+    u = ((u % total) + total) % total;
+    for (const p of paineis) if (p.lado === lado && u >= p.u0 - 0.05 && u <= p.u1 + 0.05) return p;
+    return null;
+  };
+  /** quebra o painel (e os vizinhos): as tabuas voam para fora com a velocidade (vx, vz) do carro */
+  const posL = new THREE.Vector3(), quatL = new THREE.Quaternion(), escL = new THREE.Vector3();
+  P.quebraGrade = (painel, vx, vz, f) => {
+    const um = (painel.u0 + painel.u1) / 2;
+    for (const p of paineis) {
+      if (p.quebrado || p.lado !== painel.lado || Math.abs((p.u0 + p.u1) / 2 - um) > PAINEL * 1.6) continue;
+      p.quebrado = true;
+      for (const k of p.pecas) {
+        const g = pecasG[k];
+        instG.setMatrixAt(k, zeroMx);
+        g.mx.decompose(posL, quatL, escL);
+        let ls = lascas.find((q) => !q.vivo);
+        if (!ls) {
+          const m = new THREE.Mesh(geoTabua, matGradeLasca);
+          m.castShadow = true; m.receiveShadow = true;
+          raiz.add(m);
+          ls = { m, w: new THREE.Vector3(), v: new THREE.Vector3(), p: new THREE.Vector3() };
+          lascas.push(ls);
+        }
+        ls.m.material = matGradeLasca;
+        ls.m.scale.copy(escL);
+        ls.m.quaternion.copy(quatL);
+        ls.p.copy(posL);
+        const r = 0.5 + Math.random() * 0.7, [i, s] = pecaU(um), a = tang(i, s);
+        const fora = 3 + f * 0.25;                      // para fora da pista (o lado da grade)
+        ls.v.set(vx * r + painel.lado * Math.cos(a) * fora + (Math.random() - 0.5) * 3, 2 + Math.random() * 3 + f * 0.2,
+          vz * r - painel.lado * Math.sin(a) * fora + (Math.random() - 0.5) * 3);
+        ls.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(8 + f);
+        ls.m.position.copy(ls.p);
+        ls.m.visible = true; ls.vivo = true; ls.t = 0; ls.agua = false; ls.r = Math.min(escL.x, escL.y) * 0.5;
+      }
+    }
+    instG.instanceMatrix.needsUpdate = true;
+  };
+  P.reiniciaObst = () => { reiniciaTudo(); montaGrades(); };
 
   // ------------------------------------------------ casa de palafitas (tamanho real x K)
   const casa = new THREE.Group();

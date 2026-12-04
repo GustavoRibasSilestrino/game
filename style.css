@@ -336,3 +336,118 @@ html, body {
 body.correndo, body.correndo * { cursor: none !important; }
 body.correndo .hud-fundo, body.correndo .hud-fundo * { cursor: auto !important; }
 body.correndo .hud-fundo button, body.correndo .hud-fundo input, body.correndo .hud-engrenagem { cursor: pointer !important; }
+
+/* ------------------------------------------------------------ menu inicial (ToyRacers) */
+.menu {
+  position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; padding: 24px;
+  font-family: "Fredoka", system-ui, "Segoe UI", Roboto, sans-serif; color: #fff;
+  --creme: #fdf4df; --creme-2: #f1dfb9; --creme-borda: #d9c091; --tinta: #2c1f63;
+  --azul-btn: linear-gradient(180deg, rgba(74, 62, 150, .94), rgba(44, 35, 104, .94));
+}
+.menu[hidden], .menu > section[hidden] { display: none; }
+.menu-vinheta {
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(ellipse 60% 55% at 50% 52%, rgba(22, 18, 70, .28), transparent 70%),
+    radial-gradient(ellipse 120% 90% at 50% 50%, transparent 55%, rgba(16, 14, 52, .45) 100%),
+    linear-gradient(180deg, rgba(40, 90, 220, .18), transparent 30%);
+}
+.menu[data-tela="garagem"] .menu-vinheta {
+  background: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 55%, rgba(16, 14, 52, .5) 100%),
+    linear-gradient(0deg, rgba(16, 14, 52, .55), transparent 38%);
+}
+.menu svg { display: block; }
+.menu > section { position: relative; }
+
+.menu-inicio { display: flex; flex-direction: column; align-items: center; gap: clamp(18px, 4vh, 40px); margin-top: -2vh; }
+.menu-logo { position: relative; margin: 0; line-height: 1; text-align: center; animation: menu-logo .8s cubic-bezier(.2, .9, .3, 1.15) both; }
+.menu-logo-txt {
+  display: block; font-family: "Fraunces", Georgia, "Times New Roman", serif; font-weight: 900;
+  font-variation-settings: "SOFT" 100, "WONK" 1, "opsz" 144;
+  font-size: clamp(58px, 11vw, 148px); letter-spacing: -.02em; color: var(--creme);
+  transform: rotate(-3deg);
+  text-shadow: 0 3px 0 var(--creme-borda), 0 5px 0 #b89c66, 0 12px 26px rgba(14, 18, 80, .45);
+}
+.menu-logo-risco {
+  width: clamp(240px, 46vw, 620px); height: auto; margin: clamp(-30px, -2.6vw, -12px) auto 0;
+  fill: var(--creme); filter: drop-shadow(0 3px 0 #c9ae7a) drop-shadow(0 8px 14px rgba(14, 18, 80, .35));
+}
+@keyframes menu-logo { from { opacity: 0; transform: translateY(-24px) scale(.92); } to { opacity: 1; transform: none; } }
+
+.menu-botoes { display: flex; flex-direction: column; align-items: center; gap: clamp(10px, 1.8vh, 16px); }
+.menu-btn {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 14px;
+  width: clamp(260px, 30vw, 380px); min-height: clamp(52px, 7.2vh, 70px); padding: 0 64px;
+  border-radius: 999px; border: 2px solid rgba(206, 196, 255, .35); background: var(--azul-btn); color: #fff;
+  font: 600 clamp(19px, 2.3vw, 27px)/1 "Fredoka", system-ui, sans-serif; letter-spacing: .2px; cursor: pointer;
+  box-shadow: 0 5px 0 rgba(22, 16, 64, .85), 0 14px 28px rgba(10, 8, 44, .35), inset 0 1px 0 rgba(255, 255, 255, .22);
+  transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
+  animation: menu-sobe .55s cubic-bezier(.2, .9, .3, 1.1) both;
+}
+.menu-btn svg { position: absolute; left: clamp(22px, 3vw, 34px); width: clamp(26px, 2.6vw, 34px); height: auto; }
+.menu-btn:hover { transform: translateY(-2px); filter: brightness(1.12); }
+.menu-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(22, 16, 64, .85), 0 8px 18px rgba(10, 8, 44, .35), inset 0 1px 0 rgba(255, 255, 255, .22); }
+.menu-btn:focus-visible, .menu-btn-redondo:focus-visible, .menu-cor:focus-visible { outline: 3px solid #ffe08a; outline-offset: 4px; }
+.menu-jogar {
+  width: clamp(290px, 34vw, 420px); min-height: clamp(62px, 9vh, 88px); border: 2px solid #fffaf0;
+  background: linear-gradient(180deg, #fffaf0, var(--creme) 45%, var(--creme-2)); color: var(--tinta);
+  font-weight: 700; font-size: clamp(24px, 3vw, 36px);
+  box-shadow: 0 6px 0 var(--creme-borda), 0 16px 34px rgba(10, 8, 44, .4), inset 0 2px 0 #fff;
+}
+.menu-jogar svg { position: static; width: clamp(30px, 3vw, 42px); color: var(--tinta); }
+.menu-jogar:active { box-shadow: 0 2px 0 var(--creme-borda), 0 8px 20px rgba(10, 8, 44, .4), inset 0 2px 0 #fff; }
+.menu-botoes .menu-btn:nth-child(1) { animation-delay: .15s; }
+.menu-botoes .menu-btn:nth-child(2) { animation-delay: .22s; }
+.menu-botoes .menu-btn:nth-child(3) { animation-delay: .29s; }
+.menu-botoes .menu-btn:nth-child(4) { animation-delay: .36s; }
+@keyframes menu-sobe { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+
+/* garagem: o carro no meio, o painel de cores embaixo */
+.menu-garagem { position: absolute !important; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom)); cursor: grab; }
+.menu-garagem:active { cursor: grabbing; }
+.menu-gar-topo { display: flex; align-items: center; gap: 14px; }
+.menu-gar-topo h2 { margin: 0; font-family: "Fraunces", Georgia, serif; font-weight: 900; font-variation-settings: "SOFT" 100, "opsz" 144; font-size: clamp(32px, 4.4vw, 54px); color: var(--creme); text-shadow: 0 3px 0 #b89c66, 0 10px 22px rgba(14, 18, 80, .45); }
+.menu-btn-redondo {
+  width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; padding: 0; cursor: pointer;
+  border: 2px solid rgba(206, 196, 255, .35); background: var(--azul-btn); color: #fff;
+  box-shadow: 0 4px 0 rgba(22, 16, 64, .85), 0 10px 20px rgba(10, 8, 44, .35);
+}
+.menu-btn-redondo svg { width: 26px; }
+.menu-gar-painel {
+  align-self: center; width: min(640px, 100%); display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 18px 20px 20px; border-radius: 28px; cursor: auto;
+  background: rgba(30, 24, 78, .78); border: 2px solid rgba(206, 196, 255, .22);
+  box-shadow: 0 18px 40px rgba(8, 6, 36, .45), inset 0 1px 0 rgba(255, 255, 255, .1);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); animation: menu-sobe .4s cubic-bezier(.2, .9, .3, 1.1) both;
+}
+.menu-gar-dica { display: flex; align-items: center; gap: 8px; margin: 0; color: rgba(255, 255, 255, .72); font-size: 14px; }
+.menu-gar-dica svg { width: 22px; }
+.menu-gar-nome { margin: 0; font-size: 24px; font-weight: 600; }
+.menu-cores { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.menu-cor {
+  width: 46px; height: 46px; border-radius: 50%; padding: 0; cursor: pointer; background: var(--cor);
+  border: 3px solid rgba(255, 255, 255, .25); box-shadow: inset 0 -5px 0 rgba(0, 0, 0, .18), 0 4px 10px rgba(0, 0, 0, .25);
+  transition: transform .15s ease, border-color .15s ease;
+}
+.menu-cor:hover { transform: scale(1.1); }
+.menu-cor[aria-checked="true"] { border-color: var(--creme); transform: scale(1.14); box-shadow: 0 0 0 3px rgba(253, 244, 223, .35), inset 0 -5px 0 rgba(0, 0, 0, .18); }
+.menu-gar-ok { margin-top: 6px; min-height: 60px; font-size: 24px; width: auto; padding: 0 40px; white-space: nowrap; }
+
+.menu-tchau { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; padding: 34px 36px; border-radius: 30px; background: rgba(30, 24, 78, .82); border: 2px solid rgba(206, 196, 255, .22); animation: menu-sobe .4s ease both; }
+.menu-tchau h2 { margin: 0; font-family: "Fraunces", Georgia, serif; font-weight: 900; font-variation-settings: "SOFT" 100, "opsz" 144; font-size: clamp(36px, 5vw, 56px); color: var(--creme); }
+.menu-tchau p { margin: 0 0 8px; color: rgba(255, 255, 255, .8); }
+.menu[data-tela="tchau"] .menu-vinheta { background: rgba(16, 14, 52, .72); }
+
+/* com o menu aberto, o HUD só mostra o painel de configurações */
+.hud.hud-menu > :not(.hud-fundo) { display: none !important; }
+.hud.hud-menu .hud-so-corrida { display: none !important; }
+.hud:not(.hud-menu) .hud-so-menu { display: none !important; }
+
+@media (max-height: 520px) {
+  .menu-inicio { flex-direction: row; gap: 28px; }
+  .menu-logo-txt { font-size: clamp(44px, 8vw, 90px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-logo, .menu-btn, .menu-gar-painel, .menu-tchau { animation: none; }
+  .menu-btn, .menu-cor { transition: none; }
+}

@@ -60,6 +60,8 @@ def mats(mt):
         nenufar=[e("MAT_Nenufar2_Folha", "#4FAE3C", 0.6), e("MAT_Nenufar2_Folha_Clara", "#7CCB4E", 0.6)],
         ninfeia=[e("MAT_Nenufar2_Flor", "#FFF8FB", 0.5), e("MAT_Nenufar2_Flor_Rosa", "#F7A8CB", 0.5)],
         estame=e("MAT_Nenufar2_Estame", "#FFCF2E", 0.5),
+        # copa nova: branca no material, a cor vem pintada nos vertices (degrade macio, sem faixas)
+        folha=e("MAT_Arvore3_Copa", "#FFFFFF", 0.82),
         agua=mat("MAT_Cachoeira_Agua", "#6FD3FF", rug=0.1),
         espuma=mat("MAT_Cachoeira_Espuma", "#F4FBFF", rug=0.6),
     )
@@ -166,6 +168,198 @@ def _acerta(arvores, ori, d):
         if hit[0] is not None and (melhor is None or hit[3] < melhor[3]):
             melhor = hit
     return melhor
+
+
+# ----------------------------------------------------------------- copas fofas (nuvem de folhas)
+# A copa e UMA superficie macia: a uniao de varias bolas (metaball do Blender), simplificada para poucos triangulos.
+# A luz e redonda (a normal de cada vertice puxa para a normal de uma esfera em volta da copa) e a cor vem
+# pintada por vertice: sombra embaixo e nas dobras entre os tufos, verde vivo no meio, amarelado no alto.
+def _lin(h):
+    h = h.lstrip("#")
+    return Vector([(int(h[i:i + 2], 16) / 255.0) ** 2.2 for i in (0, 2, 4)])
+
+
+PALETAS = {
+    "verde": [_lin(c) for c in ("#4E8A2A", "#84C23A", "#B5DB4A", "#E4F27E")],
+    "oliva": [_lin(c) for c in ("#5C8A2E", "#97C23F", "#C6DD52", "#EEF28C")],
+    "escura": [_lin(c) for c in ("#3A7434", "#64AE44", "#97CE52", "#CFE97A")],
+    "ipe": [_lin(c) for c in ("#8A2F6B", "#CF4F9A", "#F286BF", "#FFC7E3")],
+}
+_nmeta = [0]
+
+
+def _meta_bm(bolas, res, alvo_tris, limiar=0.6):
+    """uniao macia das bolas (centro, raio) -> bmesh simplificado (~alvo_tris triangulos), coords do jogo"""
+    _nmeta[0] += 1
+    nome = "CopaMeta%d" % _nmeta[0]                 # nome sem ponto: cada copa e uma familia de metaball so dela
+    mb = bpy.data.metaballs.new(nome)
+    mb.resolution = res
+    mb.render_resolution = res
+    mb.threshold = limiar
+    for c, r in bolas:
+        e = mb.elements.new(type="BALL")
+        e.co = (c[0], c[1], c[2])
+        e.radius = r
+        e.stiffness = 2.0
+    ob = bpy.data.objects.new(nome, mb)
+    bpy.context.scene.collection.objects.link(ob)
+    dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    n = sum(len(p.vertices) - 2 for p in me.polygons)
+    ob2 = bpy.data.objects.new(nome + "M", me)
+    bpy.context.scene.collection.objects.link(ob2)
+    if n > alvo_tris:
+        d = ob2.modifiers.new("d", "DECIMATE")
+        d.ratio = alvo_tris / n
+        d.use_collapse_triangulate = True
+    dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    me2 = bpy.data.meshes.new_from_object(ob2.evaluated_get(dg))
+    bm = bmesh.new()
+    bm.from_mesh(me2)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.normal_update()
+    for o in (ob, ob2):
+        bpy.data.objects.remove(o, do_unlink=True)
+    for m_ in (me, me2):
+        bpy.data.meshes.remove(m_)
+    bpy.data.metaballs.remove(mb)
+    return bm
+
+
+def _cores(M):
+    lay = M.bm.loops.layers.color.get("Color")
+    if lay is None:
+        lay = M.bm.loops.layers.color.new("Color")
+        M.pintadas = set()
+    return lay
+
+
+def fecha_cores(M):
+    """o que nao e copa fica branco (a cor do material passa direto)"""
+    lay = M.bm.loops.layers.color.get("Color")
+    if lay is None:
+        return
+    for f in M.bm.faces:
+        if f not in M.pintadas:
+            for l in f.loops:
+                l[lay] = (1.0, 1.0, 1.0, 1.0)
+
+
+def junta_copa(M, bm, m, c, ry, rng, paleta="verde", redondo=0.55, luz=0.0):
+    """poe a copa (bmesh em coords do jogo) na malha M com a normal arredondada e a cor pintada.
+    c = centro da copa; ry = achatamento (meia altura / meia largura); luz > 0 clareia"""
+    lay = _cores(M)
+    pal = PALETAS[paleta]
+    c = Vector(c)
+    bvh = BVHTree.FromBMesh(bm)
+    ys = [v.co.y for v in bm.verts]
+    y0, y1 = min(ys), max(ys)
+    R = max((v.co - c).length for v in bm.verts)
+    G3 = GB.to_3x3()
+    dirs = [Vector((math.cos(a) * 0.6, 0.8, math.sin(a) * 0.6)) for a in (0.0, 2.1, 4.2)] + \
+           [Vector((math.cos(a), 0.15, math.sin(a))) for a in (1.0, 3.1, 5.2)]
+    tom = rng.uniform(-0.05, 0.05)
+    novos = {}
+    for v in bm.verts:
+        p, n = v.co, v.normal
+        s = p - c
+        s = Vector((s.x, s.y / max(ry, 0.3), s.z))
+        s = s.normalized() if s.length > 1e-6 else Vector((0.0, 1.0, 0.0))
+        nn = (n * (1.0 - redondo) + s * redondo).normalized()
+        # oclusao: quantos raios (no hemisferio da normal) batem na propria copa logo ali
+        oc = 0.0
+        for d in dirs:
+            dd = (d + n * 1.2).normalized()
+            hit = bvh.ray_cast(p + n * 0.02 * R, dd, 0.55 * R)
+            if hit[0] is not None:
+                oc += 1.0 - hit[3] / (0.55 * R)
+        oc = min(1.0, oc / 3.0)
+        h = (p.y - y0) / max(y1 - y0, 1e-6)
+        k = max(0.0, min(1.0, h * 1.25 + 0.25 * n.y - 0.1 + luz))
+        if k < 0.5:
+            cor = pal[0].lerp(pal[1], k / 0.5)
+        else:
+            cor = pal[1].lerp(pal[2], (k - 0.5) / 0.5)
+        brilho = max(0.0, min(1.0, (n.y - 0.45) / 0.5)) * max(0.0, min(1.0, (h - 0.55) / 0.35))
+        cor = cor.lerp(pal[3], 0.75 * brilho)
+        cor = cor * (1.0 - 0.35 * oc) * (1.0 + tom)
+        nv = M.bm.verts.new(GB @ p)
+        nv[M.ln] = G3 @ nn
+        novos[v] = (nv, (cor.x, cor.y, cor.z, 1.0))
+    mi = M.mi(m)
+    for f in bm.faces:
+        vs = [novos[v] for v in f.verts]
+        try:
+            nf = M.bm.faces.new([a for a, _ in vs])
+        except ValueError:
+            continue
+        nf.material_index = mi
+        for l, (_, cor) in zip(nf.loops, vs):
+            l[lay] = cor
+        M.pintadas.add(nf)
+    bm.free()
+
+
+def domo(M, m, c, r, h, rng, paleta="verde", seg=9, aneis=4):
+    """copa barata de longe (mata do horizonte): cupula macia e ondulada, ~60 triangulos, normal de esfera e a cor
+    pintada (escuro embaixo, claro em cima). c = centro, r = raio de lado, h = altura total"""
+    lay = _cores(M)
+    pal = PALETAS[paleta]
+    G3 = GB.to_3x3()
+    c = Vector(c)
+    hh = 0.55 * h
+    a0 = rng.uniform(0, 2 * math.pi)
+    f1, f2, f3 = (rng.uniform(0, 2 * math.pi) for _ in range(3))
+    luz = rng.uniform(-0.12, 0.12)
+
+    def vert(phi, az):
+        b = 1.0 + 0.11 * math.sin(3 * az + f1) * math.sin(2 * phi + f2) + 0.06 * math.sin(5 * az + f3)
+        d = Vector((math.sin(phi) * math.cos(az), math.cos(phi), math.sin(phi) * math.sin(az)))
+        p = c + Vector((r * d.x * b, hh * d.y * b, r * d.z * b))
+        k = max(0.0, min(1.0, 0.5 + 0.5 * math.cos(phi) + luz))
+        cor = pal[0].lerp(pal[1], k / 0.5) if k < 0.5 else pal[1].lerp(pal[2], (k - 0.5) / 0.5)
+        cor = cor.lerp(pal[3], 0.5 * max(0.0, (math.cos(phi) - 0.7) / 0.3))
+        v = M.bm.verts.new(GB @ p)
+        v[M.ln] = G3 @ Vector((d.x / r, d.y / hh, d.z / r)).normalized()
+        return v, (cor.x, cor.y, cor.z, 1.0)
+    topo = vert(0.0, 0.0)
+    an = [[vert(math.pi * 0.62 * k / aneis, a0 + 2 * math.pi * (i + 0.5 * k) / seg) for i in range(seg)]
+          for k in range(1, aneis + 1)]
+    mi = M.mi(m)
+
+    def face(vs):
+        try:
+            f = M.bm.faces.new([v for v, _ in vs])
+        except ValueError:
+            return
+        f.material_index = mi
+        for l, (_, cor) in zip(f.loops, vs):
+            l[lay] = cor
+        M.pintadas.add(f)
+    for i in range(seg):
+        j = (i + 1) % seg
+        face((topo, an[0][j], an[0][i]))
+        for A, B in zip(an, an[1:]):
+            face((A[i], A[j], B[j]))
+            face((A[i], B[j], B[i]))
+
+
+def bolas_copa(tufos, rng, extra=1.0):
+    """as bolas da metaball a partir dos tufos (centro, raio, meia altura, camada) + tufinhos na superficie"""
+    bolas = []
+    for c, r, h, t in tufos:
+        bolas.append(((c.x, c.y, c.z), 1.32 * r))
+    # tufinhos por cima de cada tufo (a borda da copa fica ondulada como cacho de folhas)
+    for c, r, h, t in tufos:
+        for _ in range(int(3 * extra)):
+            a = rng.uniform(0, 2 * math.pi)
+            el = rng.uniform(-0.1, 1.2)
+            d = Vector((math.cos(a) * math.cos(el), math.sin(el), math.sin(a) * math.cos(el)))
+            bolas.append(((c + d * r * 0.78).to_tuple(), r * rng.uniform(0.5, 0.68)))
+    return bolas
 
 
 # ----------------------------------------------------------------- capim, samambaia, flor
@@ -293,7 +487,8 @@ def pedra(M, N, rng, c=(0.0, 0.0, 0.0), sx=1.0, sy=1.0, sz=1.0, rot=None, sub=3,
 
 
 # ----------------------------------------------------------------- arvores
-def arvore(M, N, rng, alto, larg, aneis, galhos, raizes, tr, seg=16, nucleo=True, pe=True, lados=8):
+def arvore(M, N, rng, alto, larg, aneis, galhos, raizes, tr, seg=16, nucleo=True, pe=True, lados=10, paleta="verde",
+           tris=2600, res=None):
     """
     arvore redonda de desenho.
     alto = topo da copa; larg = diametro da copa; aneis = quantos tufos por camada (de baixo para cima,
@@ -328,7 +523,7 @@ def arvore(M, N, rng, alto, larg, aneis, galhos, raizes, tr, seg=16, nucleo=True
     yf = yb * 0.62                           # a forquilha
     M.torno([(0.0, -0.4), (1.8 * R, -0.4), (1.5 * R, 0.35 * R), (1.15 * R, 1.4 * R), (1.0 * R, max(3 * R, yf * 0.45)),
              (0.95 * R, yf - 0.4 * R), (1.08 * R, yf + 0.3 * R), (0.7 * R, yf + 1.6 * R), (0.0, yf + 2.2 * R)],
-            m_tr, seg=10, ang0=rng.uniform(0, 1))
+            m_tr, seg=14, ang0=rng.uniform(0, 1))
     # raizes em aleta abertas no chao
     a0 = rng.uniform(0, 2 * math.pi)
     for k in range(raizes):
@@ -336,7 +531,7 @@ def arvore(M, N, rng, alto, larg, aneis, galhos, raizes, tr, seg=16, nucleo=True
         d = Vector((math.cos(a), 0.0, math.sin(a)))
         lr = rng.uniform(0.85, 1.15)
         pts = bezier(d * 0.3 * R + UP * 2.6 * R, d * 1.5 * R + UP * 0.25 * R, d * 3.5 * R * lr - UP * 0.3, 5)
-        galho(M, pts, [0.62 * R, 0.52 * R, 0.38 * R, 0.24 * R, 0.1 * R], m_tr, lados=7, achata=1.6, cima=True)
+        galho(M, pts, [0.62 * R, 0.52 * R, 0.38 * R, 0.24 * R, 0.1 * R], m_tr, lados=9, achata=1.6, cima=True)
     # galhos da forquilha ate o meio dos tufos de baixo
     base = [tf for tf in tufos if tf[3] == 0.0]
     passo = len(base) / galhos
@@ -349,9 +544,11 @@ def arvore(M, N, rng, alto, larg, aneis, galhos, raizes, tr, seg=16, nucleo=True
     # um galho do meio subindo ate o miolo
     galho(M, bezier((0.0, yf, 0.0), (0.2 * R, (yf + y0) / 2 + 1.0, 0.0), (0.0, (y0 + y1) / 2, 0.0), 4),
           [0.6 * R, 0.5 * R, 0.4 * R, 0.3 * R], m_tr, lados=lados)
-    # a copa
-    for c, r, h, t in tufos:
-        bolha(M, copa, c, r, h, rng, seg=seg, vies=-0.28 + 0.42 * t)
+    # a copa: uma nuvem macia so
+    bolas = bolas_copa(tufos, rng)
+    cy = (y0 + y1) / 2
+    bm = _meta_bm(bolas, res if res else max(0.35, larg / 34.0), tris)
+    junta_copa(M, bm, N["folha"], (0.0, cy, 0.0), (alto - yb) / larg, rng, paleta)
     # o pe: pedrinha e capim
     if pe:
         a = rng.uniform(0, 2 * math.pi)
@@ -363,11 +560,12 @@ def arvore(M, N, rng, alto, larg, aneis, galhos, raizes, tr, seg=16, nucleo=True
 
 
 ARVORES = {
-    "SM_Arvore_A": dict(alto=26.0, larg=30.0, aneis=(7, 5, 2, 1), galhos=5, raizes=6, tr=1.35),
-    "SM_Arvore_B": dict(alto=21.0, larg=23.0, aneis=(6, 4, 2, 1), galhos=4, raizes=5, tr=1.1),
-    "SM_Arvore_C": dict(alto=16.0, larg=17.0, aneis=(5, 3, 1), galhos=4, raizes=5, tr=0.85),
-    "SM_Arvore_D": dict(alto=12.0, larg=12.0, aneis=(4, 3, 1), galhos=3, raizes=4, tr=0.6, seg=14),
-    "SM_Arvore_E": dict(alto=9.0, larg=7.0, aneis=(3, 2, 1), galhos=3, raizes=3, tr=0.36, seg=12, nucleo=False, lados=6),
+    "SM_Arvore_A": dict(alto=26.0, larg=30.0, aneis=(7, 5, 2, 1), galhos=5, raizes=6, tr=1.35, tris=3200),
+    "SM_Arvore_B": dict(alto=21.0, larg=23.0, aneis=(6, 4, 2, 1), galhos=4, raizes=5, tr=1.1, tris=2800, paleta="oliva"),
+    "SM_Arvore_C": dict(alto=16.0, larg=17.0, aneis=(5, 3, 1), galhos=4, raizes=5, tr=0.85, tris=2200, paleta="escura"),
+    "SM_Arvore_D": dict(alto=12.0, larg=12.0, aneis=(4, 3, 1), galhos=3, raizes=4, tr=0.6, tris=1700),
+    "SM_Arvore_E": dict(alto=9.0, larg=7.0, aneis=(3, 2, 1), galhos=3, raizes=3, tr=0.36, nucleo=False, lados=7,
+                        tris=1300, paleta="ipe"),
 }
 
 
@@ -383,9 +581,9 @@ def moita(M, N, rng, c=(0.0, 0.0, 0.0), esc=1.0, flores=0, seg=14):
         s = rng.uniform(0.9, 1.08)
         lst.append((Vector((e * math.cos(a), 0.7 * s, e * math.sin(a))), 1.1 * s, 0.95 * s, 0.0))
     lst.append((Vector((rng.uniform(-0.3, 0.3), 2.25, rng.uniform(-0.3, 0.3))), 0.95, 0.8, 1.0))
-    bms = []
-    for p, r, h, t in lst:
-        bms.append(bm_bolha(c + p * esc, r * esc, h * esc, rng, seg, vies=-0.1 + 0.25 * t))
+    tufos = [(c + p * esc, r * esc, h * esc, t) for p, r, h, t in lst]
+    bm_m = _meta_bm(bolas_copa(tufos, rng, 0.7), max(0.12, 0.16 * esc), int(700 * min(esc, 2.0)))
+    bms = [bm_m]
     pontos = []
     if flores:
         arv = [BVHTree.FromBMesh(bm) for bm in bms]
@@ -401,8 +599,7 @@ def moita(M, N, rng, c=(0.0, 0.0, 0.0), esc=1.0, flores=0, seg=14):
             if hit is not None and hit[1].y > -0.2:
                 if all((hit[0] - q).length > 0.6 * esc for q, _ in pontos):
                     pontos.append((hit[0], hit[1]))
-    for bm in bms:
-        M.junta(bm, N["copa"], recalc=False)
+    junta_copa(M, bm_m, N["folha"], c + Vector((0.0, 1.3 * esc, 0.0)), 0.75, rng, "verde", luz=0.05)
     for p, nn in pontos:
         flor(M, N, p, nn, 0.3 * esc, rng)
 

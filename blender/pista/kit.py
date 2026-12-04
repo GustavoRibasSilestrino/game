@@ -398,6 +398,13 @@ class Malha:
     # ---- objeto final
     def objeto(self, nome, colecao, vivo=38.0, pai=None):
         bm = self.bm
+        lay = bm.loops.layers.color.get("Color")
+        if lay is not None:                       # cor pintada so nas copas: o resto fica branco (vale o material)
+            pint = getattr(self, "pintadas", set())
+            for f in bm.faces:
+                if f not in pint:
+                    for l in f.loops:
+                        l[lay] = (1.0, 1.0, 1.0, 1.0)
         bm.normal_update()
         lim = math.radians(vivo)
         coslim = math.cos(lim)
@@ -537,6 +544,8 @@ def exporta(colecao, arquivo, extras=()):
     bpy.ops.export_scene.gltf(filepath=caminho, export_format="GLB", use_selection=True, export_apply=True,
                               export_yup=True, export_animations=False, export_cameras=False,
                               export_lights=False, export_extras=False,
+                              export_vertex_color="NAME", export_vertex_color_name="Color",
+                              export_active_vertex_color_when_no_material=False,
                               # comprimido (Draco): o jogo baixa bem menos. 16 bits de posicao = erro de ~5 cm no leito inteiro
                               export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
                               export_draco_position_quantization=16, export_draco_normal_quantization=10,

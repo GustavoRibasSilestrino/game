@@ -12,6 +12,7 @@ const ICONE = {
   raio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 4.5 13.5h6.5L10 22l9-11.5h-6.5z" fill="currentColor"/></svg>',
   fechar: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   recomeca: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5"/></svg>',
+  casa: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 3.5 21 11"/><path d="M5.5 9.5V20.5h13V9.5"/><path d="M10 20.5v-6h4v6"/></svg>',
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4.5v15l12-7.5z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
 };
 
@@ -217,6 +218,7 @@ export class Hud {
     m.setAttribute('aria-modal', 'true');
     m.setAttribute('aria-labelledby', 'hud-config-titulo');
     const topo = el('header', 'hud-modal-topo', '<h2 id="hud-config-titulo">Pausado</h2>');
+    this.$configTitulo = topo.querySelector('h2');
     const x = el('button', 'hud-btn hud-fechar', ICONE.fechar);
     x.type = 'button';
     x.setAttribute('aria-label', 'Fechar e continuar');
@@ -227,13 +229,17 @@ export class Hud {
     teclas.innerHTML = '<h3>Controles</h3><dl>' + TECLAS.map(([k, t]) => `<div><dt><kbd>${k}</kbd></dt><dd>${t}</dd></div>`).join('') + '</dl>';
 
     const rodape = el('footer', 'hud-modal-rodape');
-    const rec = el('button', 'hud-botao hud-botao-sec', `${ICONE.recomeca}<span>Recomeçar corrida</span>`);
+    const menu = el('button', 'hud-botao hud-botao-sec hud-so-corrida', `${ICONE.casa}<span>Menu</span>`);
+    menu.type = 'button';
+    menu.addEventListener('click', () => { this.abreConfig(false); this.aoMudar('menu'); });
+    const rec = el('button', 'hud-botao hud-botao-sec hud-so-corrida', `${ICONE.recomeca}<span>Recomeçar</span>`);
     rec.type = 'button';
     rec.addEventListener('click', () => { this.abreConfig(false); this.aoMudar('recomeca'); });
     const cont = el('button', 'hud-botao', `${ICONE.play}<span>Continuar</span>`);
     cont.type = 'button';
     cont.addEventListener('click', () => this.abreConfig(false));
-    rodape.append(rec, cont);
+    this.$contTxt = cont.querySelector('span');
+    rodape.append(menu, rec, cont);
 
     m.append(topo,
       this._grupo('Gráficos', NIVEIS, 'graficos'),
@@ -271,13 +277,16 @@ export class Hud {
         <div class="hud-res-linhas"></div>
       </div>`;
     const rodape = el('footer', 'hud-modal-rodape');
+    const paraMenu = el('button', 'hud-botao hud-botao-sec', `${ICONE.casa}<span>Menu</span>`);
+    paraMenu.type = 'button';
+    paraMenu.addEventListener('click', () => { this.resultado(null); this.aoMudar('menu'); });
     const fecha = el('button', 'hud-botao hud-botao-sec', '<span>Fechar</span>');
     fecha.type = 'button';
     fecha.addEventListener('click', () => { this.resultado(null); this.aoMudar('fechaResultado'); });
     const denovo = el('button', 'hud-botao', `${ICONE.recomeca}<span>Correr de novo</span>`);
     denovo.type = 'button';
     denovo.addEventListener('click', () => { this.resultado(null); this.aoMudar('recomeca'); });
-    rodape.append(fecha, denovo);
+    rodape.append(paraMenu, fecha, denovo);
     m.appendChild(rodape);
     fundo.appendChild(m);
     this._prendeFoco(m, null);
@@ -311,6 +320,14 @@ export class Hud {
     if (this.ultimo.mostra === visivel) return;
     this.ultimo.mostra = visivel;
     this.raiz.hidden = !visivel;
+  }
+
+  // no menu inicial o HUD fica escondido e só o painel de configurações pode aparecer (sem "pausado")
+  modoMenu(ligado) {
+    this.raiz.classList.toggle('hud-menu', ligado);
+    this.$configTitulo.textContent = ligado ? 'Configurações' : 'Pausado';
+    this.$contTxt.textContent = ligado ? 'Voltar' : 'Continuar';
+    if (ligado) { this.raiz.hidden = false; this.ultimo.mostra = undefined; }
   }
 
   get configAberta() { return !this.$config.hidden; }

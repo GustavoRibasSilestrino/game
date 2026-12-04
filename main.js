@@ -11,6 +11,7 @@ import { carregarPista } from './pista.js';
 import { Som } from './som.js';
 import { Rivais } from './corrida.js';
 import { Hud } from './hud.js';
+import { Menu, CORES_CARRO } from './menu.js';
 
 const $ = (id) => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
@@ -189,7 +190,7 @@ const carro = {
   empX: 0, empZ: 0,        // empurrao de lado (a batida na beirada joga o carro de volta para a pista)
 };
 const MEIA_LARG = 1.32 * EC, MEIO_COMP = 1.75 * EC;       // a caixa do carro para as batidas
-let ROOT, BODY, rodas = [], eixos = [], miras = [];
+let ROOT, BODY, CENA_CARRO, rodas = [], eixos = [], miras = [];
 let R = 0.605, ENTRE_EIXOS = 1.77;
 const NEG_Z = new THREE.Vector3(0, 0, -1);
 const va = new THREE.Vector3(), vb = new THREE.Vector3(), vx = new THREE.Vector3(), vy = new THREE.Vector3(), vz = new THREE.Vector3();
@@ -200,7 +201,7 @@ function montaCarro(gltf) {
   const g = gltf.scene;
   scene.add(g);
   const N = (n) => g.getObjectByName(n);
-  ROOT = N('ROOT'); BODY = N('BODY_CTRL');
+  ROOT = N('ROOT'); BODY = N('BODY_CTRL'); CENA_CARRO = g;
   ROOT.scale.setScalar(EC);
   rodas = ['FL', 'FR', 'RL', 'RR'].map((k) => {
     const ctrl = N('WHEEL_CTRL_' + k);
@@ -316,9 +317,9 @@ Promise.all([pCarro, pPista, pRival]).then(([gltf, p, gRival]) => {
   carro.pronto = true;
   if (pista) iniciaCorrida(); else reiniciar();
   $('carregando').classList.add('some');
-  hud.mostra(true);
-  if (matchMedia('(pointer: coarse)').matches) $('toque').hidden = false;
-  else document.body.classList.add('correndo');       // corrida no teclado: some o ponteiro do mouse
+  pintaCarro(corCarro);
+  if (pista) abreMenu();
+  else { hud.mostra(true); entraNoJogo(); }
 }).catch((err) => {
   txt('Não consegui carregar o jogo (confira a pasta assets).');
   console.error(err);
@@ -357,7 +358,9 @@ function reiniciar(lugar = null) {
     x = pt.x; z = pt.z; psi = pista.tang(i, s);
   }
   Object.assign(carro, { x, z, psi, v: 0, delta: 0, giro: 0, zc: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0, aLongS: 0, aLatS: 0,
-    pi: 0, sAnt: 0, noAr: 0, raspando: 0, pouso: 0, loop: null, par: null, aLat: 0, empX: 0, empZ: 0 });
+    pi: 0, sAnt: 0, noAr: 0, raspando: 0, pouso: 0, loop: null, par: null, aLat: 0, empX: 0, empZ: 0, solto: 0 });
+  Object.assign(queda, { on: false, pisca: 0, dy: 0, rx: 0, rz: 0 });
+  if (CENA_CARRO) CENA_CARRO.visible = true;
   Object.assign(cam, { olhaYaw: 0, olhaPitch: 0, parado: 99, tremor: 0, pronta: false });
   Object.assign(turbo, { carga: 1, ativo: false, vazio: false, forca: 0 });
   if (pista) {
@@ -393,11 +396,13 @@ function iniciaCorrida() {
   Object.assign(corrida, { estado: 'pronto', t: 3.6, tempo: 0, fim: null, chegada: [], ultimaN: 0, resultadoEm: null });
   hud.resultado(null);
   hud.contagem(null);
+  if (tela.modo !== 'jogo') return;                  // no menu o grid fica parado esperando o Jogar
   if (interagiu) largada(); else hud.aviso('Aperte qualquer tecla para largar');
 }
 /** comeca a contagem (so depois do primeiro clique ou tecla: e quando o navegador deixa a musica tocar) */
 let interagiu = false;
 function largada() {
+  if (tela.modo !== 'jogo') return;
   interagiu = true;
   if (corrida.estado !== 'pronto') return;
   corrida.estado = 'contagem'; corrida.t = 3.6;
@@ -522,6 +527,95 @@ const trilha = {
 let volEfeitos = Number(localStorage.getItem('monster-vol-efeitos') ?? 0.9);
 const aplicaEfeitos = () => { if (som.mestre) som.mestre.gain.value = volEfeitos; };
 
+// ------------------------------------------------------------------ menu inicial
+// O jogo abre no menu, com a cena rodando atras: a camera passeia devagar sobre o grid de largada.
+// Jogar comeca a contagem; a Garagem gira o carrinho de perto e troca a cor do papelao.
+const tela = { modo: 'carregando', t: 0, giro: 0 };
+const TOQUE = matchMedia('(pointer: coarse)').matches;
+let corCarro = limita(Number(localStorage.getItem('monster-cor')) || 0, 0, CORES_CARRO.length - 1);
+let matsPapelao = null;
+/** pinta o papelao do carro do jogador (igual aos rivais: a cor misturada no papelao, que continua com a textura) */
+function pintaCarro(i) {
+  if (!ROOT) return;
+  if (!matsPapelao) {
+    matsPapelao = new Map();
+    ROOT.traverse((o) => { if (o.isMesh && o.material.name === 'Papelao' && !matsPapelao.has(o.material)) matsPapelao.set(o.material, o.material.color.clone()); });
+  }
+  const cor = CORES_CARRO[i][1];
+  for (const [m, base] of matsPapelao) {
+    m.color.copy(base);
+    if (cor !== null) m.color.lerp(new THREE.Color(cor), 0.72);
+  }
+}
+const menu = new Menu({
+  corAtual: corCarro,
+  aoJogar: () => {
+    menu.mostra(null);
+    hud.modoMenu(false);
+    hud.mostra(true);
+    entraNoJogo();
+    if (!TOQUE && canvas.requestPointerLock) travaMouse();
+    largada();
+  },
+  aoConfig: () => hud.abreConfig(true),
+  aoGaragem: (abrir) => { tela.modo = abrir ? 'garagem' : 'menu'; tela.giro = 0; menu.mostra(tela.modo); },
+  aoCor: (i) => { corCarro = i; pintaCarro(i); localStorage.setItem('monster-cor', String(i)); },
+  aoGirar: (dx) => { tela.giro += dx * 0.012; },
+  aoSair: () => {
+    tela.modo = 'tchau'; menu.mostra('tchau');
+    trilha.toca(false);
+    if (som.ctx) som.ctx.suspend();
+    window.close();                         // so funciona se a aba foi aberta por script; senao fica a tela de tchau
+  },
+  aoVoltar: () => {
+    tela.modo = 'menu'; menu.mostra('menu');
+    if (som.ctx) som.ctx.resume();
+    trilha.toca(true);
+  },
+});
+function abreMenu() {
+  tela.modo = 'menu'; tela.t = 0;
+  if (document.pointerLockElement) document.exitPointerLock();
+  document.body.classList.remove('correndo');
+  $('toque').hidden = true;
+  teclas.clear();
+  hud.contagem(null);
+  hud.modoMenu(true);
+  menu.mostra('menu');
+  trilha.toca(true);                        // a trilha ja toca no menu (depois do primeiro clique ou tecla)
+}
+function entraNoJogo() {
+  tela.modo = 'jogo';
+  cam.pronta = true;
+  if (TOQUE) $('toque').hidden = false;
+  else document.body.classList.add('correndo');       // corrida no teclado: some o ponteiro do mouse
+}
+/** a camera do menu: de tras e do alto, balancando devagar; na garagem, girando bem perto do carro */
+function cameraMenu(dt) {
+  const c = carro;
+  tela.t += dt;
+  const corpo = c.zc * EC;
+  let ang, incl, dist;
+  if (tela.modo === 'garagem') {
+    alvoCam.set(c.x, corpo + 0.45, c.z);
+    ang = c.psi + 2.4 + tela.t * 0.3 + tela.giro; incl = 0.3; dist = 3.4;
+  } else {
+    const f = 4.5;
+    alvoCam.set(c.x + Math.sin(c.psi) * f, corpo + 1.2, c.z + Math.cos(c.psi) * f);
+    ang = c.psi + Math.PI + 0.32 * Math.sin(tela.t * 0.11); incl = 0.4 + 0.05 * Math.sin(tela.t * 0.07); dist = 12;
+  }
+  posCam.set(alvoCam.x + Math.sin(ang) * Math.cos(incl) * dist, alvoCam.y + Math.sin(incl) * dist, alvoCam.z + Math.cos(ang) * Math.cos(incl) * dist);
+  posCam.y = Math.max(posCam.y, altura(posCam.x, posCam.z) + 0.4);
+  if (tela.modo === 'garagem') alvoCam.y -= 0.5;            // olha abaixo do carro: ele fica acima do painel de cores
+  const k = tela.t < 0.05 ? 1 : 1 - Math.exp(-2.2 * dt);
+  camera.position.lerp(posCam, k);
+  olhoCam.lerp(alvoCam, k);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(olhoCam);
+  cam.yaw = c.psi; cam.base = corpo;
+  if (sol) { sol.position.set(c.x + 16, 30, c.z - 12); sol.target.position.set(c.x, 0, c.z); }
+}
+
 // ------------------------------------------------------------------ controles
 const teclas = new Set();
 const cam = { modo: 0, incl: 0.30, dist: TESTE ? 8.5 : 5.6,          // a camera so muda na tecla C
@@ -543,6 +637,7 @@ const hud = new Hud({
       if (valor && document.pointerLockElement) document.exitPointerLock();
       if (som.ctx) { if (valor) som.ctx.suspend(); else som.ctx.resume(); }
     } else if (chave === 'recomeca') { if (pista) iniciaCorrida(); }
+    else if (chave === 'menu') { if (pista) { abreMenu(); iniciaCorrida(); } }
     else if (chave === 'fechaResultado') { hud.resultado(null); }
   },
 });
@@ -562,6 +657,10 @@ addEventListener('keydown', (e) => {
   som.inicia();
   som.ligaMusica(trilha.el);
   trilha.tenta();
+  if (tela.modo !== 'jogo') {                          // no menu as teclas nao chegam ao carro
+    if (e.code === 'Escape' && hud.configAberta) hud.abreConfig(false);
+    return;
+  }
   if (pista && rivais && e.code !== 'Escape') largada();
   if (e.repeat) return;
   teclas.add(e.code);
@@ -575,10 +674,13 @@ addEventListener('keyup', (e) => teclas.delete(e.code));
 addEventListener('blur', () => teclas.clear());
 addEventListener('pointerdown', () => { som.inicia(); som.ligaMusica(trilha.el); trilha.tenta(); if (pista && rivais && !corrida.pausa) largada(); });
 // olhar em volta com o mouse: mexeu, a camera gira em volta do carro; 3 s parado, ela volta para tras dele
-const TOQUE = matchMedia('(pointer: coarse)').matches;
-canvas.addEventListener('click', () => { if (!TOQUE && !TESTE && canvas.requestPointerLock && document.pointerLockElement !== canvas) canvas.requestPointerLock(); });
+canvas.addEventListener('click', () => { if (tela.modo === 'jogo' && !TOQUE && !TESTE && canvas.requestPointerLock && document.pointerLockElement !== canvas) travaMouse(); });
+/** prende o mouse no jogo (alguns navegadores recusam: tudo bem, o jogo segue sem prender) */
+function travaMouse() {
+  try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* sem trava */ }
+}
 addEventListener('mousemove', (e) => {
-  if (TOQUE || !carro.pronto) return;
+  if (TOQUE || !carro.pronto || tela.modo !== 'jogo') return;
   const mx = e.movementX || 0, my = e.movementY || 0;
   if (Math.abs(mx) + Math.abs(my) < 1) return;
   cam.olhaYaw -= mx * 0.0052;
@@ -589,7 +691,7 @@ addEventListener('mousemove', (e) => {
 let travado = false;
 document.addEventListener('pointerlockchange', () => {
   const agora = document.pointerLockElement === canvas;
-  if (travado && !agora && pista && !corrida.pausa && !hud.configAberta) hud.abreConfig(true);
+  if (travado && !agora && pista && tela.modo === 'jogo' && !corrida.pausa && !hud.configAberta) hud.abreConfig(true);
   travado = agora;
 });
 addEventListener('wheel', (e) => { cam.zoom = limita(cam.zoom * (e.deltaY > 0 ? 1.08 : 1 / 1.08), 0.7, 2.2); }, { passive: true });
@@ -737,6 +839,20 @@ function paredes(dt, xa, za) {
   }
   const L = pista.limites(i, s);
   const sobra = d > L.max ? d - L.max : d < L.min ? d - L.min : 0;
+  c.solto = Math.max(0, (c.solto || 0) - dt);
+  if (sobra !== 0 && beiradaAberta(i, s, d, sobra, dt)) {
+    c.solto = 0.5;
+    if (Math.abs(d) > M.MURO + 0.15) { comecaQueda(Math.sign(d)); return; }       // passou da beirada do cais: la vai ele
+    c.pi = pista.foco = i; c.sAnt = s;
+    return;
+  }
+  if (sobra !== 0 && c.solto > 0) {
+    // voltou do pulo (ou da grade quebrada) por cima do cais, mas fora da faixa: escorrega de volta sem tranco
+    const a = pista.tang(i, s), k = sobra * Math.min(1, 14 * dt);
+    c.x -= k * Math.cos(a); c.z += k * Math.sin(a);
+    c.pi = pista.foco = i; c.sAnt = s;
+    return;
+  }
   if (sobra !== 0) {
     if (Math.abs(sobra) > 0.8) {
       // um degrau nos limites (arco do loop, fim do funil): e uma batida de frente
@@ -777,6 +893,110 @@ function paredes(dt, xa, za) {
     }
   }
   c.pi = pista.foco = i; c.sAnt = s;
+}
+
+// ------------------------------------------------- sair da pista: grade quebrada, pulo torto, queda no rio
+const QUEBRA_GRADE = 5.0;      // velocidade de lado que arrebenta a grade de madeira (abaixo disso ela segura)
+const SOBREVOO = 0.9;          // a que altura acima do cais o carro passa por cima da beirada (pulo torto)
+const T_QUEDA = 2.0, T_PISCA = 1.6;
+const queda = { on: false, t: 0, vx: 0, vy: 0, vz: 0, dy: 0, rx: 0, rz: 0, wx: 0, wz: 0, agua: false, u: 0, pisca: 0 };
+
+/** a beirada deixa o carro passar? (grade quebrada agora ou antes, ou ele vem voando alto por cima) */
+function beiradaAberta(i, s, d, sobra, dt) {
+  const c = carro, u = pista.cum[i] + s, lado = Math.sign(sobra);
+  if (pista.zona(u) || queda.pisca > 0) return false;             // no tunel e na casa as paredes sao de verdade
+  const baixo = (Math.min(rodas[0].alt, rodas[1].alt, rodas[2].alt, rodas[3].alt) - R) * EC;
+  if (c.noAr === 4 && baixo > pista.alturaU(u) + SOBREVOO) return true;
+  const g = pista.grade ? pista.grade(u, lado) : null;
+  if (!g) return false;
+  if (g.quebrado) return true;
+  const a = pista.tang(i, s), ca = Math.cos(a), sa = Math.sin(a);
+  const vl = c.v * Math.sin(volta2pi(c.psi - a)) + (c.empX * ca - c.empZ * sa);
+  if (vl * lado < QUEBRA_GRADE) return false;
+  // a pancada arrebenta a grade: as tabuas voam para fora e o carro segue reto para o rio
+  pista.quebraGrade(g, Math.sin(c.psi) * c.v + c.empX, Math.cos(c.psi) * c.v + c.empZ, Math.abs(vl));
+  som.batida(Math.abs(vl) * 1.6, 'quebra');
+  som.batida(Math.abs(vl), 'madeira');
+  cam.tremor = Math.max(cam.tremor, 0.55);
+  c.v *= 0.85;
+  return true;
+}
+
+/** o carro saiu do cais: dali em diante ele so cai (com giro), faz tchibum e afunda; 2 s depois volta para a pista */
+function comecaQueda(lado) {
+  const c = carro;
+  const vx = Math.sin(c.psi) * c.v + c.empX, vz = Math.cos(c.psi) * c.v + c.empZ;
+  const a = pista.tang(c.pi, c.sAnt);
+  // um empurrao minimo para fora (senao ele escorrega rente a beirada)
+  const fora = vx * lado * Math.cos(a) - vz * lado * Math.sin(a);
+  const extra = Math.max(0, 2.5 - fora);
+  Object.assign(queda, {
+    on: true, t: 0, agua: false, dy: 0, rx: c.th, rz: -c.ph,
+    vx: vx + lado * Math.cos(a) * extra, vz: vz - lado * Math.sin(a) * extra, vy: Math.max(-2, c.vzc * EC + 0.6),
+    wx: 1.2 + Math.random() * 1.2, wz: lado * (2.2 + Math.random() * 1.5),
+    u: pista.cum[c.pi] + c.sAnt - 3,
+  });
+  c.v = 0; c.delta = 0; c.empX = c.empZ = 0; c.th = c.ph = c.vth = c.vph = c.vzc = 0;
+  for (const r of rodas) r.desc = r.alt - c.zc;             // as rodas caem presas na carroceria
+}
+
+function passoQueda(dt) {
+  const c = carro, q = queda;
+  q.t += dt;
+  const y = q.dy + c.zc * EC;                                   // altura da carroceria no mundo
+  const terra = pista.terreno(c.x, c.z);
+  if (!q.agua) {
+    q.vy -= GRAV * dt;
+    c.x += q.vx * dt; c.z += q.vz * dt; q.dy += q.vy * dt;
+    q.rx += q.wx * dt; q.rz += q.wz * dt;
+    if (terra < pista.AGUA_Y && y < pista.AGUA_Y) {
+      // tchibum
+      q.agua = true;
+      q.vy *= 0.2; q.vx *= 0.5; q.vz *= 0.5;
+      som.batida(Math.min(10, 3 + Math.abs(q.vy) * 0.8), 'agua');
+      if (pista.respingo) pista.respingo(c.x, c.z, Math.abs(q.vy));
+      cam.tremor = Math.max(cam.tremor, 0.3);
+    } else if (terra >= pista.AGUA_Y && y < terra + 0.4) {
+      // caiu na margem: quica e para
+      q.dy = terra + 0.4 - c.zc * EC;
+      if (q.vy < -3) som.batida(-q.vy, 'bloco');
+      q.vy = Math.max(0, -q.vy * 0.25);
+      q.vx *= 0.4; q.vz *= 0.4; q.wx *= 0.3; q.wz *= 0.3;
+    }
+  } else {
+    // na agua: freia, afunda devagar e vai com a correnteza
+    const k = Math.exp(-2.5 * dt);
+    q.vx *= k; q.vz *= k; q.wx *= k; q.wz *= k;
+    q.vy += (-0.7 - q.vy) * Math.min(1, 3 * dt);
+    c.x += q.vx * dt; c.z += q.vz * dt; q.dy += q.vy * dt;
+    q.rx += q.wx * dt; q.rz += q.wz * dt;
+  }
+  for (const r of rodas) { r.alt = c.zc + r.desc; r.vel = 0; r.ar = true; }
+  c.aLongS = c.aLatS = c.aLat = 0;
+  if (q.t >= T_QUEDA) voltaParaPista();
+}
+
+/** de volta ao meio da pista (um pouco antes de onde saiu), piscando por um tempinho: sem batida com ninguem */
+function voltaParaPista() {
+  const c = carro;
+  const [i, s] = rivais.peca(queda.u);
+  const pt = pista.ponto(i, s, 0);
+  Object.assign(c, { x: pt.x, z: pt.z, psi: pista.tang(i, s), v: 0, delta: 0, vzc: 0, th: 0, vth: 0, ph: 0, vph: 0, aLongS: 0, aLatS: 0,
+    pi: i, sAnt: s, noAr: 0, raspando: 0, pouso: 0, loop: null, par: null, aLat: 0, empX: 0, empZ: 0, solto: 0 });
+  pista.foco = i;
+  const h = altura(c.x, c.z) / EC;
+  c.zc = h;
+  for (const r of rodas) { r.alt = h + R; r.vel = 0; r.ar = false; }
+  Object.assign(queda, { on: false, dy: 0, rx: 0, rz: 0, pisca: T_PISCA });
+  cam.pronta = false;
+}
+
+/** a camera para no lugar e acompanha a queda com os olhos */
+function cameraQueda(dt) {
+  const y = queda.dy + carro.zc * EC;
+  va.set(carro.x, Math.max(y, pista.AGUA_Y - 0.6) + 0.4, carro.z);
+  olhoCam.lerp(va, 1 - Math.exp(-6 * dt));
+  camera.lookAt(olhoCam);
 }
 
 /** dentro do loop o carro anda preso ao trilho: th vai de 0 (entrada) a 2pi (saida, na faixa da direita) */
@@ -884,7 +1104,13 @@ function suspensao(dt, presa) {
 function aplicar() {
   const c = carro;
   if (c.loop || c.par) { ROOT.position.copy(loopPos); ROOT.quaternion.copy(loopQuat); }
-  else { ROOT.position.set(c.x, 0, c.z); ROOT.rotation.set(0, c.psi, 0); }
+  else if (queda.on) {
+    // caindo: gira em volta do meio da carroceria (nao do chao)
+    ROOT.rotation.set(queda.rx, c.psi, queda.rz, 'YXZ');
+    const h = (c.zc + 0.6) * EC;
+    va.set(0, h, 0).applyQuaternion(ROOT.quaternion);
+    ROOT.position.set(c.x, queda.dy + h, c.z).sub(va);
+  } else { ROOT.position.set(c.x, 0, c.z); ROOT.rotation.set(0, c.psi, 0, 'XYZ'); }
   BODY.position.set(0, c.zc, 0);
   BODY.rotation.set(c.th, 0, -c.ph, 'ZYX');
   for (const r of rodas) {
@@ -1102,6 +1328,10 @@ function avanca(dt) {
   passoTurbo(dt, (tem('KeyW', 'ArrowUp') ? 1 : 0) - (tem('KeyS', 'ArrowDown') ? 1 : 0));
   const n = Math.max(1, Math.ceil(dt / (1 / 240)));
   for (let i = 0; i < n; i++) {
+    if (queda.on) {
+      passoQueda(dt / n);
+      if (queda.on) { pista.passoObst(dt / n, c, MEIA_LARG, MEIO_COMP, 1e9, (f, tipo) => som.batida(f, tipo)); continue; }
+    }
     passo(dt / n);
     if (pista) {
       const preso = c.loop || c.par;
@@ -1112,7 +1342,7 @@ function avanca(dt) {
     }
   }
   if (rivais && pista) {
-    rivais.trombadas(jogadorTromba());
+    if (!queda.on && queda.pisca <= 0) rivais.trombadas(jogadorTromba());
     const cp = camera.position;
     for (const r of rivais.lista) {
       const d2 = (r.x - cp.x) ** 2 + (r.z - cp.z) ** 2;
@@ -1122,7 +1352,14 @@ function avanca(dt) {
     }
   }
   aplicar();
-  posicionarCamera(0, dt);
+  if (queda.pisca > 0) {
+    // voltou para a pista: pisca um pouco antes de ficar firme
+    queda.pisca -= dt;
+    CENA_CARRO.visible = queda.pisca <= 0 || Math.floor(queda.pisca * 14) % 2 === 0;
+  }
+  if (tela.modo !== 'jogo') cameraMenu(dt);
+  else if (queda.on) cameraQueda(dt);
+  else posicionarCamera(0, dt);
   lente(dt);
   chama(dt);
   if (pista) pista.atualiza(dt, camera);
@@ -1193,4 +1430,4 @@ function quadro(agora) {
 requestAnimationFrame(quadro);
 
 // para depurar pelo console
-window.monster = { THREE, get rivais() { return rivais; }, corrida, hud, carro, altura: (x, z) => altura(x, z), reiniciar, teclas, avanca, desenha, volta, som, get pista() { return pista; }, visual, scene, camera, renderer };
+window.monster = { THREE, tela, menu, get rivais() { return rivais; }, corrida, hud, carro, queda, altura: (x, z) => altura(x, z), reiniciar, teclas, avanca, desenha, volta, som, get pista() { return pista; }, visual, scene, camera, renderer };
