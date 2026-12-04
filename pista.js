@@ -25,16 +25,20 @@ const CARRO = 0.66;
  * Debaixo d'agua a propria agua ja apaga o que esta longe, entao corais e companhia so existem perto da camera.
  */
 const ALCANCE = [
-  [/^SM_(Coral|Anemona|Alga)/, 125],
+  [/^SM_(Coral|Anemona|Alga)/, 110],
   [/^SM_(Ourico|Estrela|Concha|Seixos)/, 80],
   [/^SM_Junco/, 170],
   [/^SM_Pedra/, 240],
-  [/^SM_Arvore/, 700],
-  [/^SM_Palmeira/, 650],
-  [/^SM_Moita/, 320],
-  [/^SM_Tufo_Capim/, 170],
-  [/^SM_Pedra_Musgo/, 420],
+  [/^SM_Arvore/, 520],
+  [/^SM_Palmeira/, 440],
+  [/^SM_Moita/, 230],
+  [/^SM_Tufo_Capim/, 140],
+  [/^SM_Pedra_Musgo/, 380],
+  [/^SM_Cais_(Poste|Amarra|Travessa|Boia)/, 340],
 ];
+/** a partir de onde entra a versao leve do modelo (o "_LOD" exportado do Blender), sem sombra */
+const LEVE_A_PARTIR = [[/^SM_Arvore_A/, 170], [/^SM_Arvore_B/, 150], [/^SM_Arvore/, 120], [/^SM_Palmeira/, 120], [/^SM_Moita/, 70],
+  [/^SM_Pedra_Musgo/, 90]];
 /** ate onde a grama de fio aparece (ela vai encolhendo antes, sem corte seco) */
 const GRAMA_ALC = 95;
 /** o que nao faz sombra (fica debaixo d'agua ou e miudo demais para a sombra aparecer) */
@@ -127,7 +131,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   // fora do cais: o chao das margens e o fundo do rio, tirados da propria malha do leito (uma grade de alturas)
   const leito = modelo('SM_Rio_Leito');
   const MAPA = (() => {
-    const X0 = -340, X1 = 220, Z0 = -720, Z1 = 720, C = 2;
+    const X0 = -330, X1 = 222, Z0 = -430, Z1 = 390, C = 2;
     const nx = Math.round((X1 - X0) / C) + 1, nz = Math.round((Z1 - Z0) / C) + 1;
     const h = new Float32Array(nx * nz).fill(NaN);
     leito.updateMatrixWorld(true);
@@ -285,7 +289,27 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     });
     if (alc === Infinity) { for (const im of ims) im.computeBoundingSphere(); return; }
     for (const im of ims) { im.frustumCulled = false; im.count = 0; im.visible = false; }
-    perto.push({ nome, alc, xs, zs, mats, ims });
+    // a versao leve (de longe): mesmas copias, outro modelo, sem sombra
+    let leve = null;
+    const dl = LEVE_A_PARTIR.find(([re]) => re.test(nome));
+    const mLeve = dl && (() => { for (const g of glbs) { const o = g.scene.getObjectByName(nome + '_LOD'); if (o) return o; } return null; })();
+    if (mLeve) {
+      const pl = partes(mLeve);
+      const matsL = pl.map(() => new Float32Array(n * 16));
+      for (let i = 0; i < n; i++) {
+        mx.fromArray(mats[0], i * 16).multiply(mb.copy(pts[0].mx).invert());       // a matriz da copia (sem a parte)
+        pl.forEach((pt, k) => { mb.multiplyMatrices(mx, pt.mx).toArray(matsL[k], i * 16); });
+      }
+      const imsL = pl.map((pt) => {
+        const im = new THREE.InstancedMesh(pt.geo, pt.mat, n);
+        im.castShadow = false; im.receiveShadow = true; im.name = nome + '_LOD';
+        im.frustumCulled = false; im.count = 0; im.visible = false;
+        raiz.add(im);
+        return im;
+      });
+      leve = { d: dl[1], mats: matsL, ims: imsL };
+    }
+    perto.push({ nome, alc, xs, zs, mats, ims, leve });
   }
   for (const [nome, lista] of Object.entries(D.instancias)) {
     if (!lista.length) continue;
@@ -545,15 +569,21 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     if (!forca && cam.distanceToSquared(camAnt) < 16) return;
     camAnt.copy(cam);
     for (const L of perto) {
-      const a2 = (L.alc * fatorAlc) ** 2;
-      let n = 0;
+      const a2 = (L.alc * fatorAlc) ** 2, v = L.leve, l2 = v ? (v.d * fatorAlc) ** 2 : Infinity;
+      let n = 0, nl = 0;
       for (let i = 0; i < L.xs.length; i++) {
-        const dx = L.xs[i] - cam.x, dz = L.zs[i] - cam.z;
-        if (dx * dx + dz * dz > a2) continue;
+        const dx = L.xs[i] - cam.x, dz = L.zs[i] - cam.z, d2 = dx * dx + dz * dz;
+        if (d2 > a2) continue;
+        if (d2 > l2) {
+          for (let k = 0; k < v.ims.length; k++) v.ims[k].instanceMatrix.array.set(v.mats[k].subarray(i * 16, i * 16 + 16), nl * 16);
+          nl++;
+          continue;
+        }
         for (let k = 0; k < L.ims.length; k++) L.ims[k].instanceMatrix.array.set(L.mats[k].subarray(i * 16, i * 16 + 16), n * 16);
         n++;
       }
       for (const im of L.ims) { im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; }
+      if (v) for (const im of v.ims) { im.count = nl; im.visible = nl > 0; im.instanceMatrix.needsUpdate = true; }
     }
   }
 

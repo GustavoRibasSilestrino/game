@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 export const NOMES = ['Kai', 'Lucas', 'Bruno', 'Ana', 'Theo', 'Bia', 'Davi'];
 const CORES = [0x6ec6ff, 0xff7eb6, 0x9be15d, 0xffd166, 0xb388ff, 0xff9f43, 0x4dd8c8];
-const RAIO_CARRO = 0.82;            // cada carro vira um circulo para as trombadas (ja na escala do jogo)
+const MEIA_LARG = 0.66, MEIO_COMP = 0.9;   // a caixa de cada carro nas trombadas (meia largura, meio comprimento, na escala do jogo)
 
 /**
  * Um molde do carro para os rivais: tudo o que nao gira junta numa malha por material (poucas chamadas de desenho)
@@ -99,7 +99,7 @@ export class Rivais {
     this.lista.forEach((r, i) => {
       const [u, d] = lugares[i];
       Object.assign(r, { u, d, faixa: d, v: 0, vy: 0, giro: 0, delta: 0, voltas: 0, meio: false, fim: null, ar: false, empurra: 0,
-        troca: 2 + Math.random() * 3, topo: 20.8 + i * 0.36 + Math.random() * 0.7, turbo: 0, proxTurbo: 6 + Math.random() * 10 });
+        troca: 2 + Math.random() * 3, topo: 21.2 + i * 0.36 + Math.random() * 0.7, turbo: 0, proxTurbo: 6 + Math.random() * 10 });
       r.y = P.alturaU(u);
       r.rel = ((u - P.uLinha) % P.total + P.total) % P.total;
       this.pose(r, 0);
@@ -187,39 +187,72 @@ export class Rivais {
       this.pose(r, dt);
       if (colideObst) colideObst(r);
     }
-    this.trombadas(jogador, bater);
   }
 
   carros(jogador) { return jogador ? [...this.lista, jogador] : this.lista; }
 
-  /** trombadas entre os carros: empurra um para cada lado e divide a velocidade */
-  trombadas(j, bater) {
-    const todos = this.lista;
-    for (let a = 0; a < todos.length; a++) {
-      for (let b = a + 1; b < todos.length; b++) this.separa(todos[a], todos[b], null);
-      if (j) this.separa(todos[a], j, bater);
+  /**
+   * trombadas entre os carros: cada carro e uma caixa do tamanho dele (girada no rumo dele). Onde duas caixas se
+   * sobrepoem, separa as duas de uma vez (metade para cada lado, pelo eixo de menor sobreposicao) e troca a velocidade
+   * que vinha de encontro (um tranco seco, com um pouco de quique). j = o jogador { x, z, y, psi, v, aplica(...) }
+   */
+  trombadas(j) {
+    const L = this.lista;
+    for (let a = 0; a < L.length; a++) {
+      for (let b = a + 1; b < L.length; b++) this.separa(L[a], L[b]);
+      if (j) this.separa(L[a], j);
     }
   }
 
-  separa(a, b, bater) {
-    const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz, min = 2 * RAIO_CARRO;
-    if (d2 > min * min || d2 < 1e-6) return;
-    const d = Math.sqrt(d2), nx = dx / d, nz = dz / d, sobra = min - d;
-    // o lado da pista para onde cada um vai (rival: d; jogador: empurrao no mundo)
-    const ladoA = -(nx * Math.cos(a.psi) - nz * Math.sin(a.psi));
-    a.empurra += ladoA * sobra * 14;
-    a.d += ladoA * sobra * 0.5;
-    const rel = (b.v * (Math.sin(b.psi) * -nx + Math.cos(b.psi) * -nz)) - (a.v * (Math.sin(a.psi) * -nx + Math.cos(a.psi) * -nz));
-    if (bater) {
-      bater(b, nx * sobra, nz * sobra, Math.abs(rel));
-    } else {
-      const ladoB = (nx * Math.cos(b.psi) - nz * Math.sin(b.psi));
-      b.empurra += ladoB * sobra * 14;
-      b.d += ladoB * sobra * 0.5;
+  separa(a, b) {
+    const dx = b.x - a.x, dz = b.z - a.z;
+    if (dx * dx + dz * dz > 9 || Math.abs((a.y ?? 0) - (b.y ?? 0)) > 1.1) return;
+    const HL = MEIO_COMP, HW = MEIA_LARG;
+    const fa = [Math.sin(a.psi), Math.cos(a.psi)], sa = [Math.cos(a.psi), -Math.sin(a.psi)];
+    const fb = [Math.sin(b.psi), Math.cos(b.psi)], sb = [Math.cos(b.psi), -Math.sin(b.psi)];
+    let melhor = Infinity, nx = 0, nz = 0;
+    for (const n of [fa, sa, fb, sb]) {
+      const ra = HL * Math.abs(fa[0] * n[0] + fa[1] * n[1]) + HW * Math.abs(sa[0] * n[0] + sa[1] * n[1]);
+      const rb = HL * Math.abs(fb[0] * n[0] + fb[1] * n[1]) + HW * Math.abs(sb[0] * n[0] + sb[1] * n[1]);
+      const d = dx * n[0] + dz * n[1];
+      const sobra = ra + rb - Math.abs(d);
+      if (sobra <= 0) return;                          // achou um eixo que separa: nao estao encostando
+      if (sobra < melhor) { melhor = sobra; const sg = d >= 0 ? 1 : -1; nx = n[0] * sg; nz = n[1] * sg; }
     }
-    // quem vem atras perde um pouco, quem leva o tranco ganha um pouco
-    const t = Math.min(4, Math.abs(rel)) * 0.25;
-    if (a.v > b.v) { a.v -= t; b.v += t * 0.6; } else { b.v -= t; a.v += t * 0.6; }
+    // separa de uma vez (n aponta de a para b)
+    const meio = (melhor + 0.004) / 2;
+    this.empurraCarro(a, -nx * meio, -nz * meio);
+    this.empurraCarro(b, nx * meio, nz * meio);
+    // velocidades no mundo (para a frente + o empurrao de lado)
+    const va = this.velMundo(a), vb = this.velMundo(b);
+    const fecha = (vb[0] - va[0]) * nx + (vb[1] - va[1]) * nz;
+    if (fecha >= 0) return;                            // ja estao se afastando
+    const imp = -(1 + 0.25) * fecha / 2;               // massas iguais, um quique pequeno
+    this.mudaVel(a, -nx * imp, -nz * imp);
+    this.mudaVel(b, nx * imp, nz * imp);
+    if (b.aplica && -fecha > 1.5) b.bateu(-fecha);
+    if (a.aplica && -fecha > 1.5) a.bateu(-fecha);
+  }
+
+  velMundo(c) {
+    if (c.aplica) return c.velMundo();
+    const L = [Math.cos(c.psi), -Math.sin(c.psi)];
+    return [Math.sin(c.psi) * c.v + L[0] * c.empurra, Math.cos(c.psi) * c.v + L[1] * c.empurra];
+  }
+
+  /** move o carro c de (ex, ez) no mundo: o rival anda na volta (u) e de lado (d); o jogador anda direto */
+  empurraCarro(c, ex, ez) {
+    if (c.aplica) { c.aplica(ex, ez, 0, 0); c.x += ex; c.z += ez; return; }
+    c.u = (c.u + ex * Math.sin(c.psi) + ez * Math.cos(c.psi) + this.pista.total) % this.pista.total;
+    c.d += ex * Math.cos(c.psi) - ez * Math.sin(c.psi);
+    c.x += ex; c.z += ez;
+    c.raiz.position.x = c.x; c.raiz.position.z = c.z;
+  }
+
+  mudaVel(c, dvx, dvz) {
+    if (c.aplica) { c.aplica(0, 0, dvx, dvz); return; }
+    c.v = Math.max(0, c.v + dvx * Math.sin(c.psi) + dvz * Math.cos(c.psi));
+    c.empurra += dvx * Math.cos(c.psi) - dvz * Math.sin(c.psi);
   }
 
   /** poe o rival no mundo: posicao, rumo, inclinacao da subida, rolagem na curva, rodas girando e estercando */

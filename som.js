@@ -133,68 +133,36 @@ export class Som {
    */
   criaMotor() {
     const ctx = this.ctx;
-    const NH = 10, re = new Float32Array(NH + 1), im = new Float32Array(NH + 1);
-    const harm = [0, 1, 0.62, 0.3, 0.26, 0.12, 0.09, 0.05, 0.035, 0.02, 0.012];   // o 2o e o 4o um pouco mais fortes: "corpo"
-    for (let k = 1; k <= NH; k++) im[k] = harm[k];
-    const onda = ctx.createPeriodicWave(re, im);
-
-    // saida: corte da troca de marcha -> carro
+    // ---- rodinhas de plastico rolando no chao: ruido em duas faixas, picotado no ritmo dos cravos passando ("trrrr")
     this.mCorte = this.ganho(1, this.carro);
-    this.mGanho = this.ganho(0, this.mCorte);                 // volume do motor
-    this.mLub = this.ganho(1, this.mGanho);                   // a pulsacao da marcha lenta
-    this.mDoce = ctx.createBiquadFilter();                    // passa-baixa fixo: corta qualquer chiado la em cima
-    this.mDoce.type = 'lowpass'; this.mDoce.frequency.value = 2600; this.mDoce.Q.value = 0.5;
-    this.mDoce.connect(this.mLub);
-    this.mFiltro = ctx.createBiquadFilter();                  // passa-baixa ressonante que segue o giro
-    this.mFiltro.type = 'lowpass'; this.mFiltro.frequency.value = 400; this.mFiltro.Q.value = 3;
-    this.mFiltro.connect(this.mDoce);
-    // saturacao bem leve e simetrica, so pra arredondar
-    const curva = new Float32Array(1025);
-    for (let i = 0; i < 1025; i++) { const x = (i - 512) / 512; curva[i] = Math.tanh(1.3 * x) / Math.tanh(1.3); }
-    const sat = ctx.createWaveShaper();
-    sat.curve = curva; sat.oversample = '4x';
-    sat.connect(this.mFiltro);
-    this.mPre = this.ganho(0.8, sat);
-    this.mOsc = [[2, 0.5, null], [2.009, 0.34, null], [4 * 0.998, 0.1, 'triangle']].map(([mult, g, tipo]) => {
+    const rr = this.laco();
+    this.rbAgudo = ctx.createBiquadFilter(); this.rbAgudo.type = 'bandpass'; this.rbAgudo.frequency.value = 1800; this.rbAgudo.Q.value = 1.3;
+    this.rbGrave = ctx.createBiquadFilter(); this.rbGrave.type = 'bandpass'; this.rbGrave.frequency.value = 600; this.rbGrave.Q.value = 0.9;
+    this.rbPica = this.ganho(0.6, null);                       // o volume que o "picote" abre e fecha
+    rr.connect(this.rbAgudo); rr.connect(this.rbGrave);
+    this.rbAgudo.connect(this.ganho(0.8, this.rbPica)); this.rbGrave.connect(this.ganho(0.55, this.rbPica));
+    this.rbGanho = this.ganho(0, this.mCorte);
+    this.rbPica.connect(this.rbGanho);
+    const pulso = ctx.createPeriodicWave(new Float32Array([0, 0, 0, 0, 0, 0]), new Float32Array([0, 1, 0.55, 0.32, 0.2, 0.12]));
+    this.rbLfo = ctx.createOscillator(); this.rbLfo.setPeriodicWave(pulso); this.rbLfo.frequency.value = 10;
+    this.rbProf = this.ganho(0.4, this.rbPica.gain);
+    this.rbLfo.connect(this.rbProf); this.rbLfo.start();
+    // ---- motorzinho de friccao / pilha zunindo baixinho (o "zzzz" do brinquedo), mais forte acelerando
+    this.zFiltro = ctx.createBiquadFilter(); this.zFiltro.type = 'bandpass'; this.zFiltro.frequency.value = 600; this.zFiltro.Q.value = 3.5;
+    const zDoce = ctx.createBiquadFilter(); zDoce.type = 'lowpass'; zDoce.frequency.value = 3800;
+    this.zGanho = this.ganho(0, this.mCorte);
+    this.zFiltro.connect(zDoce); zDoce.connect(this.zGanho);
+    this.zOsc = [['square', 1, 0.5], ['sawtooth', 2.003, 0.25], ['triangle', 0.5, 0.35]].map(([tipo, mult, g]) => {
       const o = ctx.createOscillator();
-      if (tipo) o.type = tipo; else o.setPeriodicWave(onda);
-      o.frequency.value = 50 * mult;
-      o.connect(this.ganho(g, this.mPre));
-      o.start();
+      o.type = tipo; o.frequency.value = 300 * mult;
+      o.connect(this.ganho(g, this.zFiltro)); o.start();
       return { o, mult };
     });
-    // o grave: seno puro uma oitava abaixo, direto (sem filtro nem saturacao)
-    this.mSub = ctx.createOscillator();
-    this.mSub.type = 'sine'; this.mSub.frequency.value = 50;
-    this.mSubG = this.ganho(0.5, this.mLub);
-    this.mSub.connect(this.mSubG); this.mSub.start();
-    // o "lub-lub": uma onda torta (pulso arredondado) modulando o volume, devagar na marcha lenta
-    const lubOnda = ctx.createPeriodicWave(new Float32Array([0, 0, 0, 0]), new Float32Array([0, 1, 0.45, 0.15]));
-    this.lfo = ctx.createOscillator();
-    this.lfo.setPeriodicWave(lubOnda); this.lfo.frequency.value = 9;
-    this.lubProf = this.ganho(0.2, this.mLub.gain);
-    this.lfo.connect(this.lubProf); this.lfo.start();
-
-    // escapamento: ruido grave e abafado que borbulha no ritmo das explosoes
-    const er = this.laco();
-    this.eFiltro = ctx.createBiquadFilter();
-    this.eFiltro.type = 'lowpass'; this.eFiltro.frequency.value = 400; this.eFiltro.Q.value = 1.2;
-    this.eGanho = this.ganho(0.03, this.mCorte);
-    er.connect(this.eFiltro); this.eFiltro.connect(this.eGanho);
-    this.eMod = ctx.createOscillator();
-    this.eMod.setPeriodicWave(lubOnda); this.eMod.frequency.value = 25;
-    this.eProf = this.ganho(0.02, this.eGanho.gain);
-    this.eMod.connect(this.eProf); this.eMod.start();
-
-    // admissao: um "fuuu" macio quando pisa fundo
-    const ar = this.laco();
-    this.aFiltro = ctx.createBiquadFilter();
-    this.aFiltro.type = 'bandpass'; this.aFiltro.frequency.value = 900; this.aFiltro.Q.value = 0.8;
-    const aDoce = ctx.createBiquadFilter();
-    aDoce.type = 'lowpass'; aDoce.frequency.value = 2400;
-    this.aGanho = this.ganho(0, this.mCorte);
-    ar.connect(this.aFiltro); this.aFiltro.connect(aDoce); aDoce.connect(this.aGanho);
-
+    // o zunido treme um pouquinho (engrenagem de plastico)
+    this.zVib = ctx.createOscillator(); this.zVib.frequency.value = 31;
+    this.zVibG = this.ganho(4, null);
+    this.zVib.connect(this.zVibG); this.zVib.start();
+    for (const { o } of this.zOsc) this.zVibG.connect(o.frequency);
     this.giro = 0; this.marcha = 0; this.relogio = 0; this.carga = 0;
   }
 
@@ -247,64 +215,25 @@ export class Som {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime, va = Math.abs(v);
-    // cinco marchas: o giro sobe, despenca na troca e sobe de novo
-    const T = [0, 0.19, 0.36, 0.55, 0.76, 1.1];
-    const x = Math.min(1.05, va / vmax);
-    let m = this.marcha;
-    while (m < 4 && x > T[m + 1]) m++;
-    while (m > 0 && x < T[m] - 0.035) m--;
-    if (m > this.marcha && va > 1 && !noAr) {            // subiu a marcha: o motor respira um instante
-      const c = this.mCorte.gain;
-      c.cancelScheduledValues(t);
-      c.setValueAtTime(c.value, t);
-      c.linearRampToValueAtTime(0.5, t + 0.04);
-      c.linearRampToValueAtTime(1, t + 0.24);
-      this.troca(t + 0.02);
-    }
-    const trocou = m !== this.marcha;
-    this.marcha = m;
-    const pe = m === 0 ? 0 : 0.42;
-    let alvo = pe + (0.97 - pe) * (x - T[m]) / (T[m + 1] - T[m]);
-    if (acel > 0) alvo += 0.05;                             // puxando, o giro adianta um pouco
-    if (va < 0.5) alvo = acel !== 0 ? 0.3 : 0;
-    if (noAr && acel > 0) alvo = 1.04;                      // no ar a roda gira solta
-    alvo = Math.max(0, Math.min(1.06, alvo));
-    this.giro += (alvo - this.giro) * Math.min(1, dt * (trocou ? 22 : alvo > this.giro ? 5 : 3.5));
-    const giro = this.giro, carga = acel > 0 ? 1 : acel < 0 ? 0.25 : 0.1;
-    this.carga += (carga - this.carga) * Math.min(1, dt * 7);
+    // carrinho de brinquedo: sem marchas e sem ronco. O "trrrr" das rodinhas acompanha a velocidade das rodas.
+    const x = Math.min(1.1, va / vmax);
+    const carga = acel > 0 ? 1 : acel < 0 ? 0.35 : 0.0;
+    this.carga += (carga - this.carga) * Math.min(1, dt * 8);
     const cg = this.carga;
-    // a nota do motor: ~50 Hz na marcha lenta (o grave), ate ~210 Hz no giro maximo. Em marcha lenta ela balanca de leve
-    this.relogio += dt;
-    const lento = 1 - Math.min(1, giro * 2);
-    const treme = 1 + lento * (0.012 * Math.sin(this.relogio * 5.3) + 0.007 * Math.sin(this.relogio * 1.7));
-    const fb = (50 + 160 * giro) * treme;
-    for (const { o, mult } of this.mOsc) o.frequency.setTargetAtTime(fb * mult, t, 0.03);
-    this.mSub.frequency.setTargetAtTime(fb, t, 0.03);
-    // passa-baixa ressonante: abre com o giro e mais ainda com o pe embaixo (o "uaaa" fica mais claro)
-    const nota = fb * 2;
-    this.mFiltro.frequency.setTargetAtTime(Math.min(2400, 160 + nota * (2 + 3.2 * cg)), t, 0.06);
-    this.mFiltro.Q.setTargetAtTime(2 + 4 * cg, t, 0.1);
-    this.mPre.gain.setTargetAtTime(0.7 + 0.3 * cg, t, 0.05);
-    this.mGanho.gain.setTargetAtTime(0.05 + 0.045 * cg * (0.4 + 0.6 * giro) + 0.02 * giro, t, 0.06);
-    this.mSubG.gain.setTargetAtTime(0.55 - 0.3 * giro, t, 0.08);
-    // "lub-lub": forte e devagar em marcha lenta, quase some no giro alto
-    const prof = 0.04 + 0.3 * lento * lento;
-    this.lfo.frequency.setTargetAtTime(fb * 0.18, t, 0.05);
-    this.lubProf.gain.setTargetAtTime(prof, t, 0.1);
-    this.mLub.gain.setTargetAtTime(1 - prof, t, 0.1);
-    // escapamento: borbulha mais quando tira o pe com o giro alto
-    const solto = acel <= 0 && giro > 0.4 && va > 2 ? 1 : 0;
-    this.borbulha = (this.borbulha || 0) + (solto - (this.borbulha || 0)) * Math.min(1, dt * 5);
-    const eBase = 0.025 + 0.04 * cg + 0.05 * this.borbulha * giro;
-    this.eFiltro.frequency.setTargetAtTime(260 + 520 * giro, t, 0.08);
-    this.eMod.frequency.setTargetAtTime(fb * 0.5, t, 0.05);
-    this.eGanho.gain.setTargetAtTime(eBase, t, 0.06);
-    this.eProf.gain.setTargetAtTime(eBase * 0.8, t, 0.06);
-    // admissao
-    this.aFiltro.frequency.setTargetAtTime(700 + 1300 * giro, t, 0.1);
-    this.aGanho.gain.setTargetAtTime(0.035 * cg * cg * (0.25 + 0.75 * giro), t, 0.08);
-    // tirou o pe: uns "poc" macios no escapamento
-    if (solto && Math.random() < dt * 3.5 * giro) this.poc(t + Math.random() * 0.03, 0.03 + 0.04 * Math.random() * giro);
+    const roda = noAr ? 0 : Math.min(1, va / 1.2);
+    this.rbGanho.gain.setTargetAtTime(roda * (0.035 + 0.11 * Math.min(1, x * 1.2)), t, 0.05);
+    this.rbAgudo.frequency.setTargetAtTime(1300 + 2600 * x, t, 0.08);
+    this.rbGrave.frequency.setTargetAtTime(420 + 700 * x, t, 0.08);
+    this.rbLfo.frequency.setTargetAtTime(6 + 150 * x, t, 0.05);                 // cravos passando: tique-tique que vira "rrrr"
+    this.rbProf.gain.setTargetAtTime(0.25 + 0.3 * (1 - x), t, 0.1);
+    // o zunido do motorzinho: sobe com a velocidade, abre com o acelerador e grita no turbo (ou com a roda no ar)
+    const giro = Math.min(1.25, x + (noAr && acel > 0 ? 0.35 : 0) + 0.25 * turbo);
+    const fz = 240 + 900 * giro;
+    for (const { o, mult } of this.zOsc) o.frequency.setTargetAtTime(fz * mult, t, 0.05);
+    this.zFiltro.frequency.setTargetAtTime(fz * 1.6, t, 0.06);
+    this.zGanho.gain.setTargetAtTime(va < 0.3 && cg < 0.05 ? 0 : 0.006 + 0.022 * cg * (0.35 + giro) + 0.02 * turbo, t, 0.06);
+    // estalinhos de plastico: as pecas chacoalhando (mais rapido e mais vezes em alta)
+    if (!noAr && va > 1.5 && Math.random() < dt * (1.5 + 9 * x)) this.plastico(t + Math.random() * 0.02, 0.025 + 0.045 * Math.random() * Math.min(1, x + 0.3));
     // freio e raspao
     const rola = Math.min(1, va / 4);
     this.fGanho.gain.setTargetAtTime(freio * 0.11 * rola, t, 0.04);
@@ -337,6 +266,12 @@ export class Som {
   /** "poc" macio do escapamento */
   poc(t, vol) {
     this.ruido(t, { tipo: 'lowpass', f: 300 + Math.random() * 350, q: 1.4, vol, dur: 0.06 });
+  }
+
+  /** estalinho seco de plastico (pecas do brinquedo batendo) */
+  plastico(t, vol) {
+    this.ruido(t, { tipo: 'highpass', f: 2600 + Math.random() * 2600, q: 0.7, vol, dur: 0.018 + Math.random() * 0.02 });
+    if (Math.random() < 0.4) this.tom(t, { tipo: 'square', f: 1800 + Math.random() * 1400, vol: vol * 0.35, dur: 0.012 });
   }
 
   /** valvula de alivio do turbo: um chiado que fecha, tremulando ("tu-tu-tu-psss") */
@@ -472,7 +407,10 @@ export class Som {
     }
   }
 
-  pouso(forca) { this.batida(forca * 0.9, 'borracha'); }
+  pouso(forca) {
+    this.batida(forca * 0.7, 'plastico');
+    if (this.ctx && this.ctx.state === 'running') for (let i = 0; i < 4; i++) this.plastico(this.ctx.currentTime + 0.02 + i * 0.035 * Math.random(), 0.05 + 0.02 * forca / 10);
+  }
 
   buzina(liga) {
     if (!this.ctx || liga === this.buzinando) return;

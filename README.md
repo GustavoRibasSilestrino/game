@@ -1,7 +1,7 @@
 # Monster Caixa — o cais da casa no rio
 
 Carrinho monster truck de papelão correndo num cais de madeira em volta de uma casa de palafitas,
-no meio de um rio de água cristalina. Tudo modelado no Blender e jogável no navegador, com luz
+no meio de um laguinho de água cristalina fechado pela mata. Tudo modelado no Blender e jogável no navegador, com luz
 realista e traço preto de desenho.
 
 **Jogar:** https://game-three-omega-54.vercel.app (Vercel) · https://gustavoribassilestrino.github.io/game/ (GitHub Pages)
@@ -64,7 +64,13 @@ vitórias-régias com flor na água azul, uma cachoeira na margem esquerda (de f
 fechada até o horizonte e a serra azulada lá longe. Sol da tarde forte e baixo, cores bem saturadas, e o sol entra
 em fachos com poeira pelas frestas da parede da casa.
 
-O rio corre de verdade: a superfície tem ondinhas descendo com a correnteza, reflete o céu e
+O lago é pequeno, só o da casa: a mata fecha bem perto das margens. Longe da câmera as árvores, moitas e pedras
+trocam por versões mais leves, para o jogo rodar com mais FPS sem perder a qualidade de perto.
+
+Os carrinhos batem de verdade: cada um é uma caixa com o tamanho do carro e, na trombada, eles se empurram
+e quicam sem entrar um no outro.
+
+A água corre de verdade: a superfície tem ondinhas descendo com a correnteza, reflete o céu e
 brilha no sol, e é quase transparente olhando de cima. Lá embaixo a cor vai ficando turquesa
 com a profundidade, e a luz que as ondas juntam (cáusticas) dança no fundo. No leito há corais
 (galho, cérebro, leque, tubo e mesa), anêmonas, ouriços, estrelas-do-mar, conchas, algas, pedras
@@ -85,12 +91,12 @@ leves os corais, as plantas e as árvores aparecem só mais perto).
 - `pista.js` — monta o circuito a partir de `assets/pista/circuito.json`, responde altura e
   limites da pista para a física, mostra os corais e as plantas só perto da câmera, anima o que
   boia, as folhas e os peixes, e cuida dos objetos que o carro derruba.
-- `som.js` — motor com marchas, turbo, freio, batidas (caixote quebrando, pneu, pancada na beirada), o
+- `som.js` — som de carrinho de brinquedo (rodinha de plástico rolando no chão e o zunido do motorzinho de fricção), turbo, freio, batidas (caixote quebrando, pneu, pancada na beirada), o
   "tchibum" na água, o rio, buzina e o eco dentro da casa e do túnel, tudo sintetizado na hora (WebAudio), sem
   arquivos de áudio. Sem música de fundo.
-- `assets/monster_caixa.glb` — o carrinho. `assets/pista/*.glb` — o cais, o leito do rio e tudo
+- `assets/monster_caixa.glb` — o carrinho. `assets/monster_caixa_rival.glb` — o mesmo carrinho com rodas mais leves, para os adversários. `assets/pista/*.glb` — o cais, o leito do rio e tudo
   o que fica nele, os acessórios e a casa.
-- `blender/build_monster_caixa.py` — monta o carrinho no Blender por script.
+- `blender/build_monster_caixa.py` — monta o carrinho no Blender por script (`-- dirigir leve` faz a versão leve dos adversários).
 - `blender/pista/` — scripts do Blender: `contorno_casa.py` desenha o traçado (retas e arcos: pela
   casa, pela margem, pela frente e pelo túnel; `mapa_pista.py` desenha o mapa visto de cima para conferir), `build_casa_rio.py` modela a casa de palafitas, `build_rio.py` faz o cais, o
   leito, as margens, os corais, os peixes e o `circuito.json`, e `build_tudo.py` refaz e exporta tudo.

@@ -87,6 +87,9 @@ LINHA_U, LARGADA_U = 22.0, 8.0
 
 TOTAL = 0.0
 PECAS = []
+# o quanto sobra de triangulos na versao de longe de cada modelo (o jogo troca a partir de uma distancia)
+LEVE = {"SM_Arvore_A": 0.09, "SM_Arvore_B": 0.1, "SM_Arvore_C": 0.12, "SM_Arvore_D": 0.15, "SM_Arvore_E": 0.2,
+        "SM_Palmeira": 0.2, "SM_Moita": 0.12, "SM_Pedra_Musgo": 0.25}
 
 
 # ----------------------------------------------------------------- perfil e poses
@@ -180,9 +183,14 @@ def margem_e(z):
     return _liso(MARGEM_E, z) + 9.0 * math.sin(z / 61.0 + 0.4) + 4.0 * math.sin(z / 17.0)
 
 
+LAGO = (-40.0, -20.0, 236.0, 345.0)      # centro (x, z) e semi-eixos do laguinho em volta da casa
+
+
 def terra(x, z):
-    """> 0 em terra firme (distancia ate a beira), < 0 na agua"""
-    return max(x - margem_d(z), margem_e(z) - x)
+    """> 0 em terra firme (distancia ate a beira), < 0 na agua. O rio fecha num laguinho em volta da casa."""
+    cx, cz, ax, az = LAGO
+    elipse = (math.hypot((x - cx) / ax, (z - cz) / az) - 1.0) * min(ax, az)
+    return max(x - margem_d(z), margem_e(z) - x, elipse)
 
 
 def alt_chao(x, z):
@@ -284,23 +292,19 @@ def amarra(M, mt, y0, raio, n=3, x=0.0):
     for k in range(n):
         yy = y0 + 0.12 * k
         M.torno([(raio - 0.05, yy - 0.06), (raio + 0.03, yy - 0.03), (raio + 0.05, yy), (raio + 0.03, yy + 0.03),
-                 (raio - 0.05, yy + 0.06)], mt["corda"], seg=12, M=T(x, 0.0, 0.0))
+                 (raio - 0.05, yy + 0.06)], mt["corda"], seg=10, M=T(x, 0.0, 0.0))
 
 
 def tampa_redonda(M, m, y, r=0.38):
     """chapeu redondo de poste: aba arredondada e cupula"""
     M.torno([(0.0, y), (r * 0.92, y), (r, y + 0.06), (r * 0.97, y + 0.14), (r * 0.78, y + 0.22), (r * 0.45, y + 0.3),
-             (0.0, y + 0.33)], m, seg=20)
+             (0.0, y + 0.33)], m, seg=14)
 
 
 def m_poste_topo(M, mt, alto=1.0):
-    M.cilindro((0.0, -1.0, 0.0), 0.29, alto + 1.0, mt["cais"][0], seg=18, ch=0.05)
+    M.cilindro((0.0, -1.0, 0.0), 0.29, alto + 1.0, mt["cais"][0], seg=14, ch=0.05)
     tampa_redonda(M, mt["laranja"], alto)
-    amarra(M, mt, alto - 0.38, 0.33)
-    for y in (-0.55, 0.05):                   # cabecas de parafuso dos dois lados
-        for x in (-0.3, 0.3):
-            M.cilindro((0.0, 0.0, 0.0), 0.07, 0.04, mt["ferro"], seg=8, ch=0.01,
-                       M=T(x, y, 0.0) @ RZ(-math.pi / 2 if x > 0 else math.pi / 2))
+    amarra(M, mt, alto - 0.38, 0.33, n=2)
 
 
 def m_poste_haste(M, mt):
@@ -439,9 +443,9 @@ def m_folha_boiando(M, mt, m):
     tubo(M, (0.0, 0.03, -0.55), (0.0, 0.05, -0.85), 0.03, 0.02, mt["tronco"], seg=5)
 
 
-def bm_pedra(rng, achata=0.7):
+def bm_pedra(rng, achata=0.7, sub=2):
     bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+    bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1.0)
     f = [(rng.uniform(1.2, 2.4), rng.uniform(0, 6.3), rng.uniform(0.08, 0.16)) for _ in range(5)]
     for v in bm.verts:
         p = v.co
@@ -469,7 +473,7 @@ def m_seixos(M, mt, rng):
     for i in range(9):
         a, r = rng.uniform(0, 6.28), rng.uniform(0.0, 1.1)
         s = rng.uniform(0.22, 0.5)
-        tmp = bm_pedra(random.Random(rng.random()), 0.55)
+        tmp = bm_pedra(random.Random(rng.random()), 0.55, sub=1)
         bmesh.ops.scale(tmp, vec=(s * rng.uniform(1.0, 1.4), s, s), verts=tmp.verts)
         bmesh.ops.rotate(tmp, cent=(0, 0, 0), matrix=Matrix.Rotation(rng.uniform(0, 6.28), 3, "Z"), verts=tmp.verts)
         bmesh.ops.translate(tmp, vec=(r * math.cos(a), r * math.sin(a), s * 0.2), verts=tmp.verts)
@@ -650,16 +654,15 @@ def mata_fundo(colecao, mt, rng, perto):
     longe = lambda x, z, d: all((x - a) ** 2 + (z - b) ** 2 > d * d for a, b in linha)
     bn.mats(mt)
     copas = list(mt["nat"]["copa"])
-    for anel_r0, anel_r1, quantas, esc in ((300.0, 520.0, 1700, (1.0, 1.5)), (520.0, 900.0, 1900, (1.3, 2.0)),
-                                           (900.0, 1500.0, 1300, (1.8, 2.8))):
+    for anel_r0, anel_r1, quantas, esc in ((250.0, 470.0, 2400, (1.0, 1.6)), (470.0, 780.0, 1500, (1.4, 2.2))):
         feitas, tent = 0, 0
         while feitas < quantas and tent < quantas * 8:
             tent += 1
             a = rng.uniform(0, 2 * math.pi)
             r = math.sqrt(rng.uniform(anel_r0 ** 2, anel_r1 ** 2))
             x, z = cx + r * math.cos(a), cz + r * math.sin(a)
-            if terra(x, z) < 6.0 and abs(z) < 700.0:
-                continue                      # o rio fica aberto ate a curva la longe
+            if terra(x, z) < 6.0:
+                continue                      # a agua do lago fica aberta
             if not longe(x, z, 170.0) or math.hypot(x + 218.0, z - 178.0) < 120.0:
                 continue
             e = rng.uniform(*esc)
@@ -792,7 +795,7 @@ def m_coral_galho(M, mt, rng, m, mp):
     """coral de galhos (chifre de veado): galhos que se dividem, com pontas mais claras"""
     def galho(p, d, L, r, nivel):
         q = p + d * L
-        tubo(M, p, q, r, r * 0.78, m, seg=12, ponta=r * 0.95 if nivel == 0 else r * 0.8, mp=mp if nivel == 0 else m)
+        tubo(M, p, q, r, r * 0.78, m, seg=8, ponta=r * 0.95 if nivel == 0 else r * 0.8, mp=mp if nivel == 0 else m)
         if nivel == 0:
             return
         for _ in range(rng.choice((2, 2, 3))):
@@ -826,7 +829,7 @@ def m_coral_leque(M, mt, rng, m, mp):
     """leque-do-mar: rede de galhos finos num plano so"""
     def ramo(p, a, L, r, nivel):
         q = p + Vector((math.cos(a), math.sin(a), 0.0)) * L
-        tubo(M, (p.x, p.y, 0.0), (q.x, q.y, 0.0), r, r * 0.8, m if nivel > 0 else mp, seg=10, ponta=r * 0.8)
+        tubo(M, (p.x, p.y, 0.0), (q.x, q.y, 0.0), r, r * 0.8, m if nivel > 0 else mp, seg=7, ponta=r * 0.8)
         if nivel == 0:
             return
         abre = rng.uniform(0.28, 0.45)
@@ -881,8 +884,8 @@ def m_anemona(M, mt, rng, m, mp):
         q = p + d1 * rng.uniform(0.35, 0.55)
         d2 = Vector((math.cos(a) * 1.1, 0.6, math.sin(a) * 1.1)).normalized()
         w = q + d2 * rng.uniform(0.35, 0.6)
-        tubo(M, p, q, 0.07, 0.06, m, seg=10)
-        tubo(M, q, w, 0.06, 0.035, m, seg=10, ponta=0.055, mp=mp)
+        tubo(M, p, q, 0.07, 0.06, m, seg=6)
+        tubo(M, q, w, 0.06, 0.035, m, seg=6, ponta=0.055, mp=mp)
 
 
 def m_ourico(M, mt, rng):
@@ -1153,8 +1156,8 @@ def leito(colecao, mt, perto):
             v += fino if f0 <= v <= f1 else grosso
         vs.append(b)
         return vs
-    xs = eixo(-760.0, 760.0, 3.0, 18.0, -160.0, 170.0)
-    zs = eixo(-1700.0, 1700.0, 3.0, 20.0, -260.0, 200.0)
+    xs = eixo(-640.0, 640.0, 3.0, 18.0, -160.0, 170.0)
+    zs = eixo(-720.0, 720.0, 3.0, 20.0, -260.0, 200.0)
     bm = bmesh.new()
     vs = {}
     alts = {}
@@ -1241,6 +1244,16 @@ def build():
         o = M.objeto(nome, c, vivo=vivo)
         o.location = (fila[0], 2200.0, 0.0)
         fila[0] += 30.0
+        leve = LEVE.get(nome) or next((r for k, r in LEVE.items() if nome.startswith(k)), None)
+        if leve:                                 # a copia de longe: a mesma forma com bem menos triangulos (Decimate)
+            o2 = o.copy()
+            o2.data = o.data.copy()
+            o2.name = nome + "_LOD"
+            c.objects.link(o2)
+            o2.location = (fila[0], 2200.0, 0.0)
+            fila[0] += 30.0
+            d = o2.modifiers.new("leve", "DECIMATE")
+            d.ratio = leve
         vs = o.data.vertices
         tam[nome] = (max(math.hypot(v.co.x, v.co.y) for v in vs), max(v.co.z for v in vs))
         return o
@@ -1353,8 +1366,8 @@ def build():
     nomes_arv = ("SM_Arvore_A", "SM_Arvore_A", "SM_Arvore_B", "SM_Arvore_B", "SM_Arvore_C")
     nomes_perto = ("SM_Arvore_B", "SM_Arvore_C", "SM_Arvore_C", "SM_Arvore_D", "SM_Arvore_D", "SM_Arvore_E")
     for lado in (1, -1):
-        z = -1300.0
-        while z < 1300.0:
+        z = -560.0
+        while z < 560.0:
             z += rng.uniform(9.0, 18.0)
             for _ in range(3):
                 e = rng.uniform(40.0, 300.0) * (1.0 if rng.random() < 0.75 else 1.6)
@@ -1366,8 +1379,8 @@ def build():
                 arvores.append((x, z))
                 put(nome, x, alt_chao(x, z) - 0.6, z, rng.uniform(0, 6.28), es, es * rng.uniform(0.9, 1.15), es)
         # palmeirais: buritis e carandas em grupos pela margem e no campo alagado
-        z = -900.0
-        while z < 900.0:
+        z = -520.0
+        while z < 520.0:
             z += rng.uniform(18.0, 40.0)
             e0 = rng.uniform(-4.0, 160.0)
             for _ in range(rng.randrange(2, 7)):
@@ -1394,8 +1407,8 @@ def build():
                 continue
             arvores.append((x, z))
             put(nome, x, alt_chao(x, z) - 0.3, z, rng.uniform(0, 6.28), es, es * rng.uniform(0.9, 1.12), es)
-        z = -1000.0
-        while z < 1000.0:                        # juncos e taboas na beira
+        z = -520.0
+        while z < 520.0:                        # juncos e taboas na beira
             z += rng.uniform(2.5, 7.0) if abs(z) < 300 else rng.uniform(6.0, 16.0)
             e = rng.uniform(-6.0, 3.0)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
@@ -1413,7 +1426,7 @@ def build():
                         rng.uniform(0, 6.28), es, es * rng.uniform(0.7, 1.1), es * rng.uniform(0.8, 1.2))
         # moitas (com e sem flor roxa), pedras com musgo e tufos de capim pela margem, perto da pista
         for _ in range(900 if lado > 0 else 500):
-            z = rng.uniform(-450.0, 450.0) if rng.random() < 0.85 else rng.uniform(-900.0, 900.0)
+            z = rng.uniform(-450.0, 450.0) if rng.random() < 0.85 else rng.uniform(-520.0, 520.0)
             e = rng.uniform(-3.0, 120.0) * (1.0 if rng.random() < 0.7 else 0.35)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
             r = rng.random()
@@ -1429,7 +1442,7 @@ def build():
             put(nome, x, max(y, -0.9) - 0.1, z, rng.uniform(0, 6.28), es, es * rng.uniform(0.85, 1.2), es)
         # plantas soltas pela grama (a grama mesmo e feita no jogo, fio a fio)
         for _ in range(1400 if lado > 0 else 700):
-            z = rng.uniform(-420.0, 420.0) if rng.random() < 0.8 else rng.uniform(-900.0, 900.0)
+            z = rng.uniform(-420.0, 420.0) if rng.random() < 0.8 else rng.uniform(-520.0, 520.0)
             e = rng.uniform(2.0, 110.0)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
             r = rng.random()
@@ -1537,9 +1550,13 @@ def build():
 
     # ---- obstaculos: brinquedos, barris e caixotes na entrada de algumas curvas fechadas
     obst = []
+    # (mais brinquedos no caminho: na entrada das curvas, no pe das rampas e na saida dos saltos)
     grupos = [(140.0, "cones", 1), (296.0, "caixotes", -1), (345.0, "barris", 1), (560.0, "pneus", -1),
               (600.0, "caixotes", 1), (690.0, "pneus", 1), (855.0, "caixotes", -1), (955.0, "cones", -1),
-              (1085.0, "caixotes", 1), (1320.0, "pneus", -1), (1375.0, "caixotes", 1), (60.0, "barreira", -1)]
+              (1085.0, "caixotes", 1), (1320.0, "pneus", -1), (1375.0, "caixotes", 1), (60.0, "barreira", -1),
+              (320.0, "pneus", 1), (420.0, "caixotes", -1), (488.0, "barreira", 1), (585.0, "barris", -1),
+              (780.0, "caixotes", 1), (900.0, "pneus", 1), (1010.0, "caixotes", -1), (1110.0, "barreira", -1),
+              (1345.0, "cones", -1), (110.0, "caixotes", -1)]
     for u0, t, lado in grupos:
         itens = {"cones": [("Cone", 0.0, lado * 1.6), ("Cone", 2.4, lado * -0.2), ("Cone", 4.8, lado * 1.6)],
                  "pneus": [("Pneus", 0.0, lado * 1.4), ("Pneus", 1.4, lado * 2.6), ("Pneus", 6.0, lado * -1.8)],
@@ -1624,7 +1641,7 @@ def build():
         "folhas": {"quantas": 150, "x0": -170.0, "x1": 30.0, "z0": -260.0, "z1": 260.0},
         "obstaculos": obst,
         "acessorios": [], "muros": {}, "cores": [], "extras": [],
-        "agua": {"y": AGUA, "x0": -320.0, "x1": 200.0, "z0": -1700.0, "z1": 1700.0, "fluxo": list(FLUXO), "vel": 2.2},
+        "agua": {"y": AGUA, "x0": -290.0, "x1": 206.0, "z0": -375.0, "z1": 335.0, "fluxo": list(FLUXO), "vel": 1.4},
         "tunel": {"u0": round(ZONAS["tunel"][0], 3), "u1": round(ZONAS["tunel"][1], 3), "R": RT},
         "corredor_casa": {"u0": round(ZONAS["casa"][0], 3), "u1": round(ZONAS["casa"][1], 3),
                           "x0": -cr.BX * K, "x1": cr.BX * K, "z0": cr.BZ0 * K, "z1": cr.BZ1 * K,

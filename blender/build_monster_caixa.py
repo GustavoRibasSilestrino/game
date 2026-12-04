@@ -14,7 +14,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 # "-- dirigir" monta a versao de pista plana com controle WASD (sem a animacao das lombadas)
 DRIVE = "dirigir" in sys.argv
-BLEND = os.path.join(HERE, "monster_caixa_dirigir.blend" if DRIVE else "monster_caixa.blend")
+# "-- leve": o mesmo carro com as rodas em menos segmentos (os rivais do jogo usam esse)
+LEVE = "leve" in sys.argv
+BLEND = os.path.join(HERE, "monster_caixa_leve.blend" if LEVE else "monster_caixa_dirigir.blend" if DRIVE else "monster_caixa.blend")
+RES = (lambda n, m: m) if LEVE else (lambda n, m: n)       # RES(normal, leve)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -571,6 +574,7 @@ def cyl_pt(a, th, r):
     return (a, r * math.sin(th), r * math.cos(th))
 
 def lug(bm, th0, a0, a1, hw, skew, top=0.062, n=7):
+    n = n if not LEVE else max(1, n // 3)
     rings = []
     for j in range(n + 1):
         a = a0 + (a1 - a0) * j / n
@@ -590,7 +594,7 @@ def lug(bm, th0, a0, a1, hw, skew, top=0.062, n=7):
 def build_wheel_mesh():
     bm = bmesh.new()
     # --- pneu
-    spin_into(bm, superellipse(0, T_C, T_AX, T_AY, T_N, 56), 96)
+    spin_into(bm, superellipse(0, T_C, T_AX, T_AY, T_N, RES(56, 22)), RES(96, 36))
     finish_part(bm, 0, True)
     NL = 16
     for k in range(NL):
@@ -604,13 +608,13 @@ def build_wheel_mesh():
     finish_part(bm, 0, False)
     for a in (0.228, -0.228):
         for rr in (0.37, 0.395):
-            spin_into(bm, [(a - 0.012, rr - 0.006), (a + 0.012, rr - 0.006), (a + 0.012, rr + 0.006), (a - 0.012, rr + 0.006)], 64)
+            spin_into(bm, [(a - 0.012, rr - 0.006), (a + 0.012, rr - 0.006), (a + 0.012, rr + 0.006), (a - 0.012, rr + 0.006)], RES(64, 24))
     finish_part(bm, 0, True)
     # --- aro vermelho (com rebaixo onde a calota encaixa)
     rim = [(-0.20, 0.29), (-0.20, 0.335), (-0.17, 0.342), (-0.165, 0.305), (0.10, 0.305), (0.105, 0.345),
            (0.20, 0.340), (0.205, 0.316), (0.19, 0.308), (0.118, 0.308), (0.118, 0.05), (0.09, 0.05),
            (0.09, 0.26), (-0.17, 0.283)]
-    spin_into(bm, rim, 64)
+    spin_into(bm, rim, RES(64, 28))
     finish_part(bm, 1, True)
     # pneu "balao": alarga pneu e aro no eixo ate a largura da referencia
     AXS = TIRE_W / TIRE_BUILD_W
@@ -618,7 +622,7 @@ def build_wheel_mesh():
     SH = 0.205 * AXS - 0.180          # calota quase rente a borda do aro
     # --- calota de papelao (raio ~0.49 R, como na referencia)
     cap = [(SH + 0.122, 0.002), (SH + 0.122, 0.297), (SH + 0.150, 0.302), (SH + 0.172, 0.294), (SH + 0.175, 0.002)]
-    spin_into(bm, cap, 56)
+    spin_into(bm, cap, RES(56, 24))
     finish_part(bm, 2, True)
     # --- coroa da calota
     crown_bm(bm, (SH + 0.1752, 0, 0.010), (0, 1, 0), (0, 0, 1), 0.285, 0.004)
@@ -630,8 +634,8 @@ def build_wheel_mesh():
         t = 2 * PI * i / 8 + 0.2
         M = Matrix.Translation((0.204 * AXS, 0.327 * math.sin(t), 0.327 * math.cos(t))) @ Matrix.Rotation(PI / 2, 4, "Y")
         bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=6, radius1=0.010, radius2=0.008, depth=0.010, matrix=M)
-    spin_into(bm, [(-0.26, 0.03), (-0.26, 0.11), (-0.20, 0.13), (0.15, 0.13), (0.15, 0.03)], 32)
-    spin_into(bm, [(-0.215, 0.13), (-0.215, 0.235), (-0.195, 0.235), (-0.195, 0.13)], 48)
+    spin_into(bm, [(-0.26, 0.03), (-0.26, 0.11), (-0.20, 0.13), (0.15, 0.13), (0.15, 0.03)], RES(32, 12))
+    spin_into(bm, [(-0.215, 0.13), (-0.215, 0.235), (-0.195, 0.235), (-0.195, 0.13)], RES(48, 16))
     newf = [f for f in bm.faces if not f.tag]
     bmesh.ops.recalc_face_normals(bm, faces=newf)
     finish_part(bm, 4, True)

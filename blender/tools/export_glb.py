@@ -5,7 +5,8 @@
 import bpy, os
 
 HERE = os.path.dirname(bpy.data.filepath)
-OUT = os.path.join(os.path.dirname(HERE), "assets", "monster_caixa.glb")
+import sys
+OUT = os.path.join(os.path.dirname(HERE), "assets", "monster_caixa_rival.glb" if "rival" in sys.argv else "monster_caixa.glb")
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 
 # nome: (cor ou None para usar a cor de viewport, rugosidade, metal, emissao, forca)

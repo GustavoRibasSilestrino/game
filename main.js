@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { criarVisual, injeta, usaCSM, NIVEIS } from './visual.js';
 import { carregarPista } from './pista.js';
 import { Som } from './som.js';
@@ -231,6 +232,7 @@ function montaCarro(gltf) {
     else usaCSM(o.material);
   });
   montaFogo();
+  juntaCarro();
   if (TESTE) {
     // farois de verdade (so na pista de teste, que e de noite)
     for (const s of [1, -1]) {
@@ -242,6 +244,39 @@ function montaCarro(gltf) {
   }
 }
 
+/**
+ * O carro tem umas 200 pecas soltas; tudo o que anda junto com a carroceria (e nao estica nem gira) vira uma malha
+ * so por material. Molas, amortecedores, bracos, rodas, eixos e a labareda do turbo continuam separados.
+ */
+function juntaCarro() {
+  ROOT.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(BODY.matrixWorld).invert(), m = new THREE.Matrix4();
+  const grupos = new Map(), tirar = [];
+  BODY.traverse((o) => {
+    if (!o.isMesh) return;
+    for (let p = o.parent; p && p !== BODY; p = p.parent) if (/^(MNT_|LNK_)/.test(p.name) || p === fogo) return;
+    if (miras.some((x) => x.obj === o)) return;
+    m.multiplyMatrices(inv, o.matrixWorld);
+    const g = o.geometry.clone().applyMatrix4(m);
+    if (m.determinant() < 0 && g.index) {
+      const a = g.index.array;
+      for (let i = 0; i < a.length; i += 3) { const t = a[i + 1]; a[i + 1] = a[i + 2]; a[i + 2] = t; }
+    }
+    const chave = o.material.uuid + '|' + Object.keys(g.attributes).sort().join(',') + '|' + (g.index ? 'i' : 'n');
+    if (!grupos.has(chave)) grupos.set(chave, { mat: o.material, geos: [] });
+    grupos.get(chave).geos.push(g);
+    tirar.push(o);
+  });
+  for (const o of tirar) o.parent.remove(o);
+  for (const { mat, geos } of grupos.values()) {
+    const geo = geos.length > 1 ? mergeGeometries(geos, false) : geos[0];
+    if (!geo) continue;
+    const me = new THREE.Mesh(geo, mat);
+    me.castShadow = true; me.receiveShadow = true;
+    BODY.add(me);
+  }
+}
+
 const loader = new GLTFLoader();
 // as pecas da pista vem comprimidas (Draco): o decodificador vem do CDN do Google
 loader.setDRACOLoader(new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/'));
@@ -249,13 +284,27 @@ const txt = (t) => { $('carregando-txt').textContent = t; };
 const pCarro = new Promise((ok, erro) => loader.load('assets/monster_caixa.glb', ok, (e) => {
   if (e.total && !pista) txt('Carregando o carrinho… ' + Math.round((100 * e.loaded) / e.total) + '%');
 }, erro));
+// os rivais usam o mesmo carro com as rodas em menos segmentos (de longe nao se ve diferenca; pesa bem menos)
+const pRival = TESTE ? Promise.resolve(null) : new Promise((ok) => loader.load('assets/monster_caixa_rival.glb', ok, undefined, () => ok(null)));
 const pPista = TESTE ? Promise.resolve(null)
   : carregarPista({ loader, scene, visual, aviso: (n, t) => txt(`Montando a pista… ${n}/${t}`) });
-Promise.all([pCarro, pPista]).then(([gltf, p]) => {
+Promise.all([pCarro, pPista, pRival]).then(([gltf, p, gRival]) => {
   montaCarro(gltf);
   if (p) {
     pista = p; altura = p.altura; p.alcance(ALCANCE_Q[visual.nivel] || 1);
-    rivais = new Rivais({ scene, pista, raizCarro: ROOT, escala: EC, R, pinta: (m, cor) => {
+    let raizRival = ROOT;
+    if (gRival) {
+      gRival.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        const nome = o.material.name;
+        if (nome === 'Papelao' || nome === 'Papelao_Interno') papelao(o.material, 1);
+        else if (nome.startsWith('Tinta') || nome.startsWith('Papel_')) papelao(o.material, 0.6);
+        else if (nome === 'Papelao_Corte') corte(o.material);
+        else usaCSM(o.material);
+      });
+      raizRival = gRival.scene.getObjectByName('ROOT');
+    }
+    rivais = new Rivais({ scene, pista, raizCarro: raizRival, escala: EC, R, pinta: (m, cor) => {
       const c = m.clone();
       c.color.lerp(new THREE.Color(cor), 0.72);
       papelao(c, 1);
@@ -389,11 +438,7 @@ function passoCorrida(dt) {
   const correndo = corrida.estado === 'correndo' || corrida.estado === 'fim';
   const jog = { x: c.x, z: c.z, v: c.v, psi: c.psi, d: pista.Q && 0, u: pista.cum[c.pi] + c.sAnt, prog: (volta.n - 1) * pista.total + volta.rel };
   { const i = pista.acha(c.x, c.z, c.pi, 2); if (i >= 0) jog.d = pista.Q.d; }
-  rivais.passo(dt, correndo, jog, (r) => pista.colideObst(r, MEIA_LARG, MEIO_COMP, r.y, (f, tipo) => som.batida(f * 0.5, tipo)),
-    (j, ex, ez, forca) => {
-      c.empX += ex * 9; c.empZ += ez * 9;
-      if (forca > 2) { som.batida(forca * 1.2, 'bloco'); cam.tremor = Math.max(cam.tremor, Math.min(0.6, forca / 16)); }
-    });
+  rivais.passo(dt, correndo, jog, (r) => pista.colideObst(r, MEIA_LARG, MEIO_COMP, r.y, (f, tipo) => som.batida(f * 0.5, tipo)));
   // voltas dos rivais: quem passa da ultima chega
   for (const r of rivais.lista) if (r.fim === null && r.voltas > VOLTAS && correndo) r.fim = corrida.tempo;
   // o jogador: avisos de volta e a chegada
@@ -422,6 +467,30 @@ function passoCorrida(dt) {
       hud.resultado({ pos: lista.find((t) => t.voce).pos, total: lista.length, lista });
     }
   }
+}
+/** o jogador para as trombadas com os rivais: posicao, velocidade no mundo, e como aplicar empurrao e tranco nele */
+const trombaJ = {
+  x: 0, z: 0, y: 0, psi: 0, v: 0,
+  velMundo() { const c = carro; return [Math.sin(c.psi) * c.v + c.empX, Math.cos(c.psi) * c.v + c.empZ]; },
+  aplica(ex, ez, dvx, dvz) {
+    const c = carro;
+    c.x += ex; c.z += ez;
+    if (dvx || dvz) {
+      const f = dvx * Math.sin(c.psi) + dvz * Math.cos(c.psi);
+      c.v += f;
+      c.empX += dvx - f * Math.sin(c.psi); c.empZ += dvz - f * Math.cos(c.psi);
+    }
+  },
+  bateu(forca) {
+    som.batida(forca * 1.4, 'bloco');
+    cam.tremor = Math.max(cam.tremor, Math.min(0.6, forca / 14));
+    carro.vph += (Math.random() - 0.5) * Math.min(2, forca * 0.2);
+  },
+};
+function jogadorTromba() {
+  const c = carro;
+  Object.assign(trombaJ, { x: c.x, z: c.z, y: c.zc * EC, psi: c.psi, v: c.v });
+  return trombaJ;
 }
 /** pontos da linha do meio para o minimapa */
 function pontosMinimapa() {
@@ -546,7 +615,7 @@ const K = 26, AMORT_C = 1.1, AMORT_R = 4.6,   // mola macia; amortecedor frouxo 
 const DESLOC = [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4];
 const GRAV = TESTE ? 24 : 24;   // gravidade de verdade na escala do carrinho: nos morros e rampas ele voa alto e cai longe
 const LADEIRA = TESTE ? 6.0 : 10.5;   // o quanto a subida segura e a descida empurra
-const ADERE = 32;          // aceleracao de lado que os pneus aguentam no plano (acima disso o carro sai de frente)
+const ADERE = 29;          // aceleracao de lado que os pneus aguentam no plano (acima disso o carro sai de frente)
 const GRAV_LOOP = 4;        // o quanto a subida do loop segura o carro
 const GRAV_PAR = 5;         // e o quanto a parede segura (a pista de brinquedo "gruda" o carrinho)
 const MEIA_PAR = 2.84;      // ate onde o meio do carro vai de lado na pista da parede
@@ -1040,6 +1109,16 @@ function avanca(dt) {
       pista.passoObst(dt / n, c, MEIA_LARG, MEIO_COMP, baixo, (f, tipo) => som.batida(f, tipo));
       if (!preso) contaVolta();
       c.raspando -= dt / n;
+    }
+  }
+  if (rivais && pista) {
+    rivais.trombadas(jogadorTromba());
+    const cp = camera.position;
+    for (const r of rivais.lista) {
+      const d2 = (r.x - cp.x) ** 2 + (r.z - cp.z) ** 2;
+      r.raiz.visible = d2 < 200 * 200;
+      const sombra = d2 < 75 * 75;
+      if (sombra !== r.sombra) { r.sombra = sombra; r.raiz.traverse((o) => { if (o.isMesh) o.castShadow = sombra; }); }
     }
   }
   aplicar();

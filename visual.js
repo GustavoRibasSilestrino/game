@@ -393,7 +393,8 @@ class Contorno extends Pass {
     this.mat.uniforms.uEsp.value = Math.max(1, h / 660);      // traco com a mesma grossura em qualquer resolucao
   }
 
-  render(renderer, escreve, le) {
+  /** desenha a cena so com normais e profundidade (o traco e a oclusao usam o mesmo desenho) */
+  desenhaNormais(renderer) {
     const { scene, camera, fora } = this;
     const vis = fora.map((o) => o.visible);
     fora.forEach((o) => { if (!o.userData.traco) o.visible = false; });   // (a agua entra: debaixo dela nao ha traco)
@@ -408,6 +409,13 @@ class Contorno extends Pass {
     scene.background = fundo; scene.overrideMaterial = mat0; renderer.shadowMap.autoUpdate = sombras;
     renderer.setClearColor(this.cor0, alfa);
     fora.forEach((o, i) => { o.visible = vis[i]; });
+    this.feito = true;
+  }
+
+  render(renderer, escreve, le) {
+    const { camera } = this;
+    if (!this.feito) this.desenhaNormais(renderer);
+    this.feito = false;
     const u = this.mat.uniforms;
     u.tDiffuse.value = le.texture; u.uPerto.value = camera.near; u.uLonge.value = camera.far;
     renderer.setRenderTarget(this.renderToScreen ? null : escreve);
@@ -489,10 +497,21 @@ export function criarVisual(renderer, scene, camera) {
     rAO(...a);
     semAO.forEach((o, i) => { o.visible = vis[i]; });
   };
-  composer.addPass(gtao);
   const contorno = new Contorno(scene, camera, semAO);       // o traco de desenho entra antes do brilho (para nao brilhar)
+  // a oclusao usa as normais e a profundidade que o traco ja desenha (uma cena a menos por quadro)
+  const preNormais = new Pass();
+  preNormais.needsSwap = false;
+  preNormais.render = (r) => { if (gtao.enabled) contorno.desenhaNormais(r); };
+  gtao.setGBuffer(contorno.alvo.depthTexture, contorno.alvo.texture);
+  for (const mt of [gtao.gtaoMaterial, gtao.pdMaterial]) {
+    if (!mt) continue;
+    if (mt.uniforms.tNormal) mt.uniforms.tNormal.value = contorno.alvo.texture;
+    if (mt.uniforms.tDepth) mt.uniforms.tDepth.value = contorno.alvo.depthTexture;
+  }
+  composer.addPass(preNormais);
+  composer.addPass(gtao);
   composer.addPass(contorno);
-  const brilho = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.16, 0.55, 2.4);
+  const brilho = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.12, 0.3, 2.6);     // brilho curto: nada de imagem esfumacada
   composer.addPass(brilho);
   composer.addPass(new OutputPass());
   const cor = new ShaderPass(COR);
@@ -503,7 +522,7 @@ export function criarVisual(renderer, scene, camera) {
   let nivel = 'ultra', larg = 4, alt = 4, quadroN = 0;
   const ENV0 = scene.environmentIntensity, PRE0 = preenche.intensity, EXP0 = renderer.toneMappingExposure;
   let penumbra = 0, comodo = null;        // 0 = la fora, 1 = a camera esta dentro do quarto
-  const CADA = [1, 1, 1, 2];             // so a cascata mais longe pula quadro (senao a sombra 'nada' com o carro andando)
+  const CADA = [1, 1, 2, 3];             // so a cascata mais longe pula quadro (senao a sombra 'nada' com o carro andando)
   const feitos = new WeakSet();
 
   const V = {
@@ -662,8 +681,8 @@ export function criarVisual(renderer, scene, camera) {
       nivel = q;
       gtao.enabled = q === 'ultra';
       brilho.enabled = q !== 'leve';
-      nitidez.uniforms.uForca.value = q === 'ultra' ? 0.65 : 0.45;
-      nitidez.enabled = q !== 'leve';
+      nitidez.uniforms.uForca.value = q === 'ultra' ? 0.9 : q === 'alto' ? 0.95 : 1.0;      // mais nitidez quanto menos pixels
+      nitidez.enabled = true;
       V.tamanho(larg, alt);
     },
     tamanho(w, h) {
