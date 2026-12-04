@@ -1,7 +1,8 @@
 # Monster Caixa — o cais da casa no rio
 
 **ToyRacers**: carrinho monster truck de papelão correndo num cais de madeira em volta de uma casa de palafitas,
-num laguinho no meio de um campo aberto, com uma fazenda e colinas de lavoura em volta, num final de tarde dourado.
+num laguinho no meio de um campo verde que vai até o horizonte, com um segundo lago do outro lado da pista, num
+final de tarde dourado.
 Tudo modelado no Blender e jogável no navegador, com luz realista (sem traço de desenho) e imagem bem nítida.
 
 **Jogar:** https://game-three-omega-54.vercel.app (Vercel) · https://gustavoribassilestrino.github.io/game/ (GitHub Pages)
@@ -73,13 +74,14 @@ cima da beirada, também cai e volta do mesmo jeito; se aterrissa ainda no cais,
 menos e o carro sai de frente nas curvas. O minimapa no canto mostra a pista (o túnel em azul, a casa em marrom),
 a chegada e o carro.
 
-Em volta: um campo aberto e limpo, só grama, com plantações em canteiros separados por corredores de grama. O
-**trigal** é plantado pé a pé pelo jogo: cartões cruzados com colmo, folhas, espiga de grãos e barbas desenhados em
-alta resolução, que dobram com as rajadas de vento (a crista da rajada passa clareando o campo) e acendem contra o
-sol baixo. Há também milho, girassóis, repolhos, abóboras de gomos com rama e folhas, e terra arada. No meio do campo
-fica a **fazenda**: celeiro vermelho de telhado de ardósia, portas em X, cúpula com galo, alpendre com barris e
-fardos de feno, silo de pedra creme, cerca de madeira e lampiões. No horizonte, em volta de tudo, **colinas baixas de
-lavoura** (uma colcha de retalhos de trigo, pasto e terra arada, com árvores nas divisas) no lugar da serra.
+Em volta: só um **campo verde**. A grama é plantada fio a fio em volta da pista toda (tufos de fios curvos que
+balançam com as rajadas de vento) e o gramado segue liso até sumir na bruma do horizonte: sem fazenda, sem
+plantação, sem morro, sem árvore. Do outro lado da pista, no meio do campo, fica o **segundo lago**, de beira
+torta como um açude. (A fazenda, as colinas e a cachoeira continuam nos scripts, desligadas por `FAZENDA` e
+`CACHOEIRA` em `build_rio.py`.)
+
+Dentro da casa, os fachos de sol das frestas ficam só junto das janelas: são curtos e morrem antes de cruzar a
+sala, então não viram clarão na porta de saída.
 
 É **final de tarde**: sol baixo e alaranjado, sombras compridas, céu laranja do lado do sol e rosado do outro, nuvens
 acesas por baixo, bruma dourada ao longe e a água mais escura refletindo o céu. O cenário é limpo: sem florzinhas
@@ -90,11 +92,10 @@ volta do carro. O turbo solta uma labareda de chama viva (azul no miolo, laranja
 fumaça que cresce e some para trás.
 
 **Nitidez:** nos gráficos ultra a cena é desenhada com 1,5× mais pontos do que a tela (1,25× no alto) e encolhida no
-fim, com suavização 4× e um realce adaptativo: fios de trigo, cordas e beiradas ficam lisos e definidos.
+fim, com suavização 4× e um realce adaptativo: fios de grama, cordas e beiradas ficam lisos e definidos.
 
 O cenário fica sempre desenhado (com as sombras) enquanto você está na pista: nada aparece só quando o carro chega
-perto. Só os corais e as coisinhas do fundo do rio aparecem mais perto, e as plantações não fazem sombra (ficam
-longe da pista e pesariam muito).
+perto. Só os corais e as coisinhas do fundo do rio aparecem mais perto, e a grama de fio aparece em volta da câmera.
 
 Os carrinhos batem de verdade: cada um é uma caixa com o tamanho do carro e, na trombada, eles se empurram
 e quicam sem entrar um no outro.
@@ -115,7 +116,8 @@ leves os corais e as plantas do fundo do rio aparecem só mais perto).
 - `index.html`, `style.css`, `main.js` — o jogo (three.js via CDN, sem build): física, turbo,
   câmera, a corrida, a queda no rio e a volta piscando. `menu.js` — o menu inicial e a garagem. `hud.js` — o
   painel. `corrida.js` — os rivais.
-- `campo.js` — o trigal (textura dos pés de trigo desenhada na hora, cartões instanciados, vento).
+- `campo.js` — o trigal (textura dos pés de trigo desenhada na hora, cartões instanciados, vento); fica sem uso
+  enquanto a fazenda está desligada.
   `efeitos.js` — os riscos de vento e as partículas do nitro.
 - `visual.js` — céu de fim de tarde, sol, sombras em cascata, oclusão de ambiente, superamostragem,
   a água do rio (ondinhas, reflexo, espuma no raso),
@@ -132,8 +134,8 @@ leves os corais e as plantas do fundo do rio aparecem só mais perto).
 - `blender/build_monster_caixa.py` — monta o carrinho no Blender por script (`-- dirigir leve` faz a versão leve dos adversários).
 - `blender/pista/` — scripts do Blender: `contorno_casa.py` desenha o traçado (retas e arcos: pela
   casa, pela margem, pela frente e pelo túnel; `mapa_pista.py` desenha o mapa visto de cima para conferir), `build_casa_rio.py` modela a casa de palafitas, `build_rio.py` faz o cais, o
-  leito, as margens, os corais, os peixes, os trechos de grade e o `circuito.json`, `build_fazenda.py` faz o
-  celeiro, o silo, as plantações, a cerca e as colinas em volta, `build_natureza.py` as copas redondas (metaballs) e as
+  leito, o campo até o horizonte, os dois lagos, os corais, os peixes, os trechos de grade e o `circuito.json`,
+  `build_fazenda.py` faz o celeiro, o silo, as plantações, a cerca e as colinas (desligados), `build_natureza.py` as copas redondas (metaballs) e as
   moitas, e `build_tudo.py` refaz e exporta tudo.
 
 Rodar localmente: `python -m http.server 8123` nesta pasta e abrir http://localhost:8123.

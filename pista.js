@@ -148,7 +148,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
   // fora do cais: o chao das margens e o fundo do rio, tirados da propria malha do leito (uma grade de alturas)
   const leito = modelo('SM_Rio_Leito');
   const MAPA = (() => {
-    const X0 = -330, X1 = 222, Z0 = -430, Z1 = 390, C = 2;
+    const X0 = -330, X1 = 340, Z0 = -430, Z1 = 390, C = 2;
     const nx = Math.round((X1 - X0) / C) + 1, nz = Math.round((Z1 - Z0) / C) + 1;
     const h = new Float32Array(nx * nz).fill(NaN);
     leito.updateMatrixWorld(true);
@@ -513,7 +513,7 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
       const ai = a + (rnd() - 0.5) * 1.6, curva = (0.25 + rnd() * 0.45) * h;      // tomba para fora, cada um de um jeito
       const tx = Math.cos(ai), tz = Math.sin(ai);
       const giro = rnd() * Math.PI, sx = Math.cos(giro), sz = Math.sin(giro);   // a largura do fio, de lado
-      const ponta = rnd() < 0.15 ? SECA : PONTA;
+      const ponta = rnd() < 0.06 ? SECA : PONTA;
       const v0 = pos.length / 3;
       const GOMOS = 3;
       for (let k = 0; k <= GOMOS; k++) {
@@ -542,8 +542,8 @@ export async function carregarPista({ loader, scene, visual, aviso }) {
     geo.normalizeNormals();
     geo.setIndex(idx);
 
-    // onde plantar: grade de 1.35 com sorteio, ate 60 de distancia da beira do cais
-    const PASSO = 1.35, LONGE = 60, BEIRA = MURO + 0.8;
+    // onde plantar: grade de 1.35 com sorteio, ate 85 de distancia da beira do cais (o campo verde em volta da pista)
+    const PASSO = 1.35, LONGE = 85, BEIRA = MURO + 0.8;
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (const p of pecas) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
     x0 -= LONGE + 40; x1 += LONGE + 40; z0 -= LONGE + 40; z1 += LONGE + 40;

@@ -37,7 +37,9 @@ import build_casa_rio as cr
 import build_natureza as bn
 import build_fazenda as bf
 
-CAMPO = True             # campo aberto da fazenda (sem mata): canteiros, celeiro, silo e montanhas em volta
+FAZENDA = False          # celeiro, silo, canteiros e colinas em volta (desligado: so o campo verde)
+CACHOEIRA = False        # a montanha da cachoeira (desligada: nada de morro no campo)
+CAMPO = True             # campo aberto (sem mata): so a grama, a casa, a pista e os dois lagos
 
 K = cc.K                 # a casa e as plantas soltas: metros x K = unidades do jogo
 Y0 = 2.2                 # altura do asfalto acima da agua (no plano)
@@ -190,11 +192,23 @@ def margem_e(z):
 LAGO = (-40.0, -20.0, 236.0, 345.0)      # centro (x, z) e semi-eixos do laguinho em volta da casa
 
 
+LAGO2 = (236.0, -24.0, 74.0, 128.0)      # o segundo lago, no campo do outro lado da pista (centro e semi-eixos)
+
+
+def lago2(x, z):
+    """> 0 fora do segundo lago (distancia ate a beira), < 0 dentro dele; a beira e meio torta, como a de um acude"""
+    cx, cz, ax, az = LAGO2
+    a = math.atan2((z - cz) / az, (x - cx) / ax)
+    r = 1.0 + 0.1 * math.sin(3.0 * a + 0.8) + 0.06 * math.sin(5.0 * a + 2.1)
+    return (math.hypot((x - cx) / ax, (z - cz) / az) - r) * min(ax, az)
+
+
 def terra(x, z):
-    """> 0 em terra firme (distancia ate a beira), < 0 na agua. O rio fecha num laguinho em volta da casa."""
+    """> 0 em terra firme (distancia ate a beira), < 0 na agua. O rio fecha num laguinho em volta da casa; do outro
+    lado da pista, no meio do campo, fica o segundo lago."""
     cx, cz, ax, az = LAGO
     elipse = (math.hypot((x - cx) / ax, (z - cz) / az) - 1.0) * min(ax, az)
-    return max(x - margem_d(z), margem_e(z) - x, elipse)
+    return min(max(x - margem_d(z), margem_e(z) - x, elipse), lago2(x, z))
 
 
 def alt_chao(x, z):
@@ -1203,8 +1217,9 @@ def leito(colecao, mt, perto):
             v += fino if f0 <= v <= f1 else grosso
         vs.append(b)
         return vs
-    xs = eixo(-640.0, 640.0, 3.0, 18.0, -160.0, 170.0)
-    zs = eixo(-720.0, 720.0, 3.0, 20.0, -260.0, 200.0)
+    longe = [900.0, 1300.0, 1900.0, 2800.0, 4200.0, 6500.0]      # o campo segue ate sumir na nevoa do horizonte
+    xs = [-v for v in reversed(longe)] + eixo(-640.0, 640.0, 3.0, 18.0, -160.0, 330.0) + longe
+    zs = [-v for v in reversed(longe)] + eixo(-720.0, 720.0, 3.0, 20.0, -260.0, 200.0) + longe
     bm = bmesh.new()
     vs = {}
     alts = {}
@@ -1344,7 +1359,7 @@ def build():
             continue
         novo(nome_, fn_, vivo=bn.VIVO.get(nome_, 60.0))
     # a fazenda: celeiro, silo, a roca e a cerca
-    for nome_, fn_, vivo_ in bf.modelos(mt):
+    for nome_, fn_, vivo_ in (bf.modelos(mt) if FAZENDA else []):
         novo(nome_, fn_, vivo=vivo_)
     # as plantas da casa (em metros) tambem entram na conta do tamanho
     for nome in ("Arbusto_Folhas", "Arbusto_Folhao", "Arbusto_Capim", "Arbusto_Recorte", "Flor", "Trevo"):
@@ -1382,17 +1397,21 @@ def build():
     trechos += tunel(c, mt, est + [dict(est[0], u=TOTAL, k=n)], passo)
     leito(c, mt, perto)
     trechos.append("SM_Rio_Leito")
-    trechos += bf.colinas(c, mt, random.Random(77), alt_chao) if CAMPO else mata_fundo(c, mt, random.Random(77), perto)
+    if not CAMPO:
+        trechos += mata_fundo(c, mt, random.Random(77), perto)
+    elif FAZENDA:
+        trechos += bf.colinas(c, mt, random.Random(77), alt_chao)
     put = lambda nome, *v: inst.setdefault(nome, []).append([round(float(a), 4) for a in v])
-    for nome_ in bn.cachoeira(c, mt) + morro_cachoeira(c, mt):
-        tam[nome_] = (31.0, 30.0)
     zc_ = 178.0
     xc_ = margem_e(zc_) - 6.0
     CACH["x"], CACH["z"] = xc_, zc_
-    for nome_ in ("SM_Cachoeira", "SM_Cachoeira_Agua", "SM_Cachoeira_Espuma", "SM_Cachoeira_Morro", "SM_Cachoeira_Riacho"):
-        put(nome_, xc_, 0.0, zc_, math.pi / 2)
+    if CACHOEIRA:
+        for nome_ in bn.cachoeira(c, mt) + morro_cachoeira(c, mt):
+            tam[nome_] = (31.0, 30.0)
+        for nome_ in ("SM_Cachoeira", "SM_Cachoeira_Agua", "SM_Cachoeira_Espuma", "SM_Cachoeira_Morro", "SM_Cachoeira_Riacho"):
+            put(nome_, xc_, 0.0, zc_, math.pi / 2)
     livre_campo = lambda x, z, f=0.0: True
-    if CAMPO:
+    if CAMPO and FAZENDA:
         nomes_c, livre_campo = bf.campo(c, mt, random.Random(55), perto, terra, alt_chao, put, tam,
                                         [(xc_ - 70.0, zc_, 175.0)])
         trechos += nomes_c
@@ -1490,8 +1509,8 @@ def build():
             e = rng.uniform(-3.0, 120.0) * (1.0 if rng.random() < 0.7 else 0.35)
             x = (margem_d(z) + e) if lado > 0 else (margem_e(z) - e)
             r = rng.random()
-            if CAMPO and (r < 0.9 or not livre_campo(x, z, 6.0)):
-                continue                          # campo limpo: so um ou outro tufo de capim fora dos canteiros
+            if CAMPO:
+                continue                          # campo limpo: so a grama, sem moita, pedra nem tufo de capim
             if r < 0.34:
                 nome, es = ("SM_Moita_Flor" if rng.random() < 0.45 else "SM_Moita"), rng.uniform(1.4, 2.6)
             elif r < 0.44:
@@ -1634,7 +1653,7 @@ def build():
             p = Vector((x, 0.0, z)) + N * d
             obst.append([nome, round(p.x, 3), round(p.z, 3), round(g + rng.uniform(-0.4, 0.4), 3), round(perfil_y(u0 + du), 3)])
 
-    for nome_, lista_ in inst.items():
+    for nome_, lista_ in (inst.items() if CACHOEIRA else []):
         if nome_.startswith("SM_Cachoeira") or nome_.startswith("SM_Cais") or nome_.startswith("SM_Coral"):
             continue
         # a frente da cachoeira (para o lado da pista) fica livre; atras dela, o mato continua
@@ -1642,7 +1661,7 @@ def build():
     # na montanha da cachoeira: o que caiu nela sobe para a encosta; o que caiu no vale do riacho sai
     def local_c(x, z):
         return -(z - CACH["z"]), x - CACH["x"]
-    for nome_, lista_ in inst.items():
+    for nome_, lista_ in (inst.items() if CACHOEIRA else []):
         if nome_.startswith("SM_Cachoeira") or nome_.startswith("SM_Cais") or nome_.startswith("SM_Coral"):
             continue
         nova = []
@@ -1658,7 +1677,7 @@ def build():
         inst[nome_] = nova
     rng_m = random.Random(91)
     # pedras com musgo cobrindo o degrau de pedra logo atras do paredao (a encosta nao fica lisa)
-    for k in range(70):
+    for k in range(70 if CACHOEIRA else 0):
         xl = rng_m.uniform(-118, 118)
         if abs(xl) < 33.0:
             continue
@@ -1705,9 +1724,9 @@ def build():
         "folhas": {"quantas": 40 if CAMPO else 150, "x0": -170.0, "x1": 30.0, "z0": -260.0, "z1": 260.0},
         "obstaculos": obst,
         "acessorios": [], "muros": {}, "cores": [], "extras": [],
-        "agua": {"y": AGUA, "x0": -290.0, "x1": 206.0, "z0": -375.0, "z1": 335.0, "fluxo": list(FLUXO), "vel": 1.4},
+        "agua": {"y": AGUA, "x0": -290.0, "x1": 340.0, "z0": -375.0, "z1": 335.0, "fluxo": list(FLUXO), "vel": 1.4},
         "grades": GRADES,
-        "trigo": bf.TRIGAIS if CAMPO else [],
+        "trigo": bf.TRIGAIS if CAMPO and FAZENDA else [],
         "tunel": {"u0": round(ZONAS["tunel"][0], 3), "u1": round(ZONAS["tunel"][1], 3), "R": RT},
         "corredor_casa": {"u0": round(ZONAS["casa"][0], 3), "u1": round(ZONAS["casa"][1], 3),
                           "x0": -cr.BX * K, "x1": cr.BX * K, "z0": cr.BZ0 * K, "z1": cr.BZ1 * K,

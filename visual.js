@@ -646,17 +646,24 @@ export function criarVisual(renderer, scene, camera) {
           void main(){
             float poeira = 0.55 + 0.9 * n(vW * 0.35 + vec3(uT * 0.08, -uT * 0.05, uT * 0.06));
             float grao = smoothstep(0.82, 0.98, n(vW * 2.6 + vec3(0.0, -uT * 0.4, uT * 0.2)));    // ciscos brilhando
-            float a = uForca * (poeira + grao * 2.5) * smoothstep(0.0, 0.08, vT) * (1.0 - 0.75 * vT);
+            float some = 1.0 - vT;                // o facho morre a poucos passos da fresta: nao cruza a sala nem sai pela porta
+            float a = uForca * (poeira + grao * 2.5) * smoothstep(0.0, 0.06, vT) * some * some;
             gl_FragColor = vec4(vec3(1.0, 0.86, 0.58) * a, 1.0);
           }`,
       });
       const pos = [], at = [], idx = [];
+      const ALC_FACHO = 15;                        // comprimento do facho de sol, a partir da fresta
       const lamina = (p0, p1) => {
         const b = pos.length / 3;
         for (const p of [p0, p1]) {
-          const t = (p[1] - piso - 0.2) / dirSol.y;
+          // ate o assoalho, mas nunca alem de ALC_FACHO nem das paredes do comodo (com o sol baixo o facho cruzaria
+          // a sala toda e sairia pela porta, virando um clarao na cara de quem sai da casa)
+          let t = Math.min((p[1] - piso - 0.2) / dirSol.y, ALC_FACHO);
+          if (dirSol.x > 1e-3) t = Math.min(t, (p[0] - cc.x0 - 1.0) / dirSol.x); else if (dirSol.x < -1e-3) t = Math.min(t, (p[0] - cc.x1 + 1.0) / dirSol.x);
+          if (dirSol.z > 1e-3) t = Math.min(t, (p[2] - cc.z0 - 1.0) / dirSol.z); else if (dirSol.z < -1e-3) t = Math.min(t, (p[2] - cc.z1 + 1.0) / dirSol.z);
+          t = Math.max(t, 0);
           pos.push(p[0], p[1], p[2], p[0] - dirSol.x * t, p[1] - dirSol.y * t, p[2] - dirSol.z * t);
-          at.push(0, 1);
+          at.push(0, t / ALC_FACHO);
         }
         idx.push(b, b + 1, b + 3, b, b + 3, b + 2);
       };
@@ -685,8 +692,8 @@ export function criarVisual(renderer, scene, camera) {
       penumbra += ((dentro ? 1 : 0) - penumbra) * Math.min(1, dt * 2.2);
       scene.environmentIntensity = ENV0 * (1 - (c.casa ? 0.5 : 0.74) * penumbra);
       preenche.intensity = PRE0 * (1 - 0.85 * penumbra);
-      renderer.toneMappingExposure = EXP0 * (1 + (c.casa ? 0.1 : 0.16) * penumbra);
-      c.raios.uniforms.uForca.value = c.casa ? 0.05 + 0.09 * penumbra : 0.018 + 0.017 * penumbra;
+      renderer.toneMappingExposure = EXP0 * (1 + (c.casa ? 0.04 : 0.16) * penumbra);
+      c.raios.uniforms.uForca.value = c.casa ? 0.03 + 0.05 * penumbra : 0.018 + 0.017 * penumbra;
       // a sombra da lampada: todo quadro la dentro, de vez em quando la fora
       if (c.foco && (penumbra > 0.02 ? quadroN % 2 === 0 : quadroN % 45 === 0)) c.foco.shadow.needsUpdate = true;
     },
@@ -798,7 +805,7 @@ export function criarVisual(renderer, scene, camera) {
               vec3 grQ = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
               float grM = sin(grQ.x * 0.061 + sin(grQ.z * 0.043) * 2.0) * sin(grQ.z * 0.057 + 0.7) * 0.5 + 0.5;
               float grP = fract(sin(dot(grQ.xz, vec2(12.9898, 78.233))) * 43758.5453);
-              vColor.rgb *= mix(vec3(0.86, 0.95, 0.82), vec3(1.12, 1.05, 0.80), grM) * (0.9 + 0.2 * grP);
+              vColor.rgb *= mix(vec3(0.86, 0.95, 0.82), vec3(1.04, 1.06, 0.82), grM) * (0.9 + 0.2 * grP);
             }`);
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
